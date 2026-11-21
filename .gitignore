@@ -1,0 +1,26 @@
+# Python Sanal Ortam (Virtual Environment)
+.venv/
+venv/
+ENV/
+env/
+
+# Python Derleme ve Önbellek Dosyaları
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# IDE ve Editör Ayarları
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Ortam Değişkenleri ve Gizli Bilgiler
+.env
+
+# Geçici Dosyalar ve İndirmeler
+*.csv
+*.log
+.DS_Store
+Thumbs.db
