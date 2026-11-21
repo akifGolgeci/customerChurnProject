@@ -1,16 +1,21 @@
-# Veritabanı bağlantı ayarları (Docker PostgreSQL)
+import os
+from dotenv import load_dotenv
+
+# .env dosyasındaki değişkenleri sisteme yükle
+load_dotenv()
+
+# Veritabanı bağlantı ayarları
 DB_CONFIG = {
-    "host": "localhost",
-    "port": 5432,
-    "user": "postgres",
-    "password": "12345",
-    "database": "churn_db"
+    "host": os.getenv("DB_HOST", "localhost"),
+    "port": os.getenv("DB_PORT", "5432"),
+    "user": os.getenv("DB_USER", "postgres"),
+    "password": os.getenv("DB_PASSWORD", "12345"),
+    "database": os.getenv("DB_NAME", "churn_db")
 }
 
 def get_connection_string():
-    """
-    SQLAlchemy için gerekli olan PostgreSQL bağlantı adresini (URI) oluşturur.
-    'postgresql+psycopg2://' belirterek Python'a kurulu olan 'psycopg2' sürücüsünü
-    kullanmasını açıkça söylüyoruz.
-    """
-    return f"postgresql+psycopg2://{DB_CONFIG['user']}:{DB_CONFIG['password']}@{DB_CONFIG['host']}:{DB_CONFIG['port']}/{DB_CONFIG['database']}"
+    """SQLAlchemy için PostgreSQL bağlantı adresini üretir."""
+    return (
+        f"postgresql+psycopg2://{DB_CONFIG['user']}:{DB_CONFIG['password']}@"
+        f"{DB_CONFIG['host']}:{DB_CONFIG['port']}/{DB_CONFIG['database']}"
+    )
