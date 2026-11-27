@@ -40,6 +40,7 @@ from sklearn.metrics import (
 )
 from xgboost import XGBClassifier                 # Güçlü, ağaç tabanlı Gradient Boosting algoritması
 from db_config import get_connection_string       # Veritabanı bağlantı adresini getiren harici fonksiyon
+from features import apply_feature_engineering    # Eğitim ve API'nin aynı hesaplamayı yapması için ortak modül
 
 # Model versiyonu ve kaydedileceği klasör yolu
 MODEL_VERSION = "XGBoost_Advanced_F1_Maximized_v4.0"
@@ -83,25 +84,8 @@ def prepare_features(df):
     # Modelin tahmin etmeye çalışacağı HEDEF DEĞİŞKEN (Target): 1 = Terk etti, 0 = Kaldı
     y = df['is_churned'].astype(int)
 
-    # --- 1. YENİ ÖZELLİKLER TÜRETME (İş Mantığı ve Ayırt Edicilik) ---
-    # Bakiye / Maaş Oranı: Maaşına oranla hesabında ne kadar para tuttuğunu ölçer
-    # 1e-6 (0.000001): Maaş 0 ise sıfıra bölünme hatasını (ZeroDivisionError) engeller
-    df['balance_salary_ratio'] = df['balance'] / (df['estimated_salary'] + 1e-6)
-    
-    # Yaş x Ürün Sayısı Riski: Yaşlı müşterilere çok ürün satılmışsa memnuniyetsizlik riski artabilir
-    df['age_product_risk'] = df['age'] * df['num_of_products']
-    
-    # Düşük Kredi Skoru Bayrağı: Kredi skoru 400'den küçükse 1, değilse 0
-    df['is_low_credit'] = (df['credit_score'] < 400).astype(int)
-    
-    # Sıfır Bakiye Bayrağı: Hesabında hiç para kalmamış olanlar (1) veya olanlar (0)
-    df['is_zero_balance'] = (df['balance'] == 0).astype(int)
-
-    # --- 2. GEREKSİZ / ZARARLI SÜTUNLARI ATMA ---
-    # customer_id: Model ezberlemesin diye atılır (her müşteriye özel anlamsız numara)
-    # is_churned: Zaten tahmin etmeye çalıştığımız hedef sütun (model kopya çekmesin)
-    # has_credit_card: İstatistiki olarak terk üzerinde etkisi olmadığı için modelde gürültü yapmasın
-    feature_df = df.drop(columns=['customer_id', 'is_churned', 'has_credit_card'])
+    # Ortak özellik mühendisliği modülünü (features.py) çağırıyoruz (Train-Serving Skew önlenir)
+    feature_df = apply_feature_engineering(df)
 
     return feature_df, y, customer_ids
 
@@ -262,11 +246,16 @@ def write_predictions_to_database(engine, pipeline, threshold, X, customer_ids):
         'model_version': MODEL_VERSION
     })
 
-    # Eski tahminleri tablodan temizleyip otomatik artan sayaçları sıfırlıyoruz
-    with engine.begin() as conn:
-        conn.execute(text("TRUNCATE TABLE churn_predictions RESTART IDENTITY;"))
+    # Tarihçe Koruma Kontrolü (TRUNCATE Paradoksunu Önler):
+    # API üzerinden eklenen geçmiş tahmin kayıtlarını silmemek için sadece tablo boşsa toplu yükleme yapılır.
+    with engine.connect() as conn:
+        existing_predictions = conn.execute(text("SELECT COUNT(*) FROM churn_predictions;")).scalar()
 
-    # Yeni tahminleri tabloya ekliyoruz (append)
+    if existing_predictions and existing_predictions > 0:
+        print(f"[!] Tabloda zaten {existing_predictions} adet tahmin kaydı (tarihçe) mevcut. Eski tarihçeyi korumak için toplu yazım atlandı.")
+        return
+
+    # Tablo boşsa ilk toplu tahminleri tabloya ekliyoruz (append)
     predictions_df.to_sql('churn_predictions', con=engine, if_exists='append', index=False)
     print(f"[+] {len(predictions_df)} adet müşteri tahmini PostgreSQL'e başarıyla aktarıldı.")
 
