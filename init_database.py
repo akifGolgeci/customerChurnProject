@@ -1,4 +1,70 @@
 """
+PROJE NOTLARI VE VERİTABANI MİMARİ KARARLARI:
+
+1. "Neden 'age' yerine 'date_of_birth' saklıyoruz?"
+   İlişkisel veritabanı kurallarına (3NF - Normalizasyon) göre zamanla değişen veriler (yaş gibi)
+   tabloda doğrudan tutulmamalıdır; çünkü seneye bakıldığında veri bayatlar.
+   Bu sebeple veritabanında 'date_of_birth' (Doğum Tarihi) saklanır ve sorgulama anında
+   PostgreSQL'in AGE(CURRENT_DATE, date_of_birth) fonksiyonuyla dinamik hesaplanır.
+
+2. "Neden sadece 'is_churned' ve 'is_active_member' sütunlarına indeks koyduk?"
+   Veritabanında her gereksiz indeks INSERT/UPDATE işlemlerini yavaşlatır.
+   Bankacılık CRM ve pazarlama sistemlerinde en sık sorgulanan filtreler "terk edenler" ve
+   "aktif olmayanlar" olduğu için sadece bu iki alana B-Tree indeks eklenmiştir.
+   'customer_id' ise PRIMARY KEY olduğu için PostgreSQL tarafından otomatik indekslenir.
+
+3. "random.seed(42) nedir ve neden 42?"
+   Bilgisayarın ürettiği rastgele sayıların her çalıştırmada aynı çıkmasını sağlar (Tekrarlanabilirlik / Reproducibility).
+   42 sayısı ise yazılım kültüründe (Otostopçunun Galaksi Rehberi) bir gelenektir; herhangi bir tamsayı da yazılabilir.
+
+4.  df.to_sql('customers', con=engine, if_exists='append', index=False) kodun açıklaması
+    index=False (Pandas'ın Kendi Sayacını Veritabanına Yazma!)"
+    "to_sql fonksiyonunda neden 'replace' yerine 'append' kullandık?
+   'replace' seçilseydi Pandas arka planda DROP TABLE komutu çalıştırarak veritabanındaki tabloyu,
+   SERIAL PRIMARY KEY yapısını, NUMERIC veri tiplerini ve oluşturduğumuz B-Tree indekslerini
+   tamamen yok eder ve yerine düz/sıradan bir tablo açardı.
+   'append' kullanarak kendi tasarladığımız şemayı ve indeksleri koruyup verileri güvenle tabloya aktardık.
+
+5. "Neden yuvarlama (round) yerine kesme (truncation) kullandık?"
+   Finansal hesaplamalarda küsuratların yukarı yuvarlanıp haksız kazanç/kayıp oluşturmasını önlemek için
+   sayılar yukarı yuvarlanmamış, virgülden sonraki ilk 2 basamak doğrudan kırpılarak (truncate) alınmıştır.
+
+6. Kredi Skoru (Credit Score) Nedir ve İşimize Yarayacak mı?
+    Makine öğrenmesi için bu bir altın madenidir (çok güçlü bir İpucu / Feature):
+    -Düşük Skorlu Müşteriler: Banka bunlara kredi vermediğinde veya limitlerini düşürdüğünde küsüp bankayı
+     terk edebilirler (churn = 1).
+    -Yüksek Skorlu Müşteriler: Rakip bankalar bu kaliteli müşterileri kapmak için sürekli özel kampanyalar yapar.
+     Müşteri daha iyi bir fırsat görünce bankayı değiştirebilir.
+
+7. num_of_products (Ürün Sayısı) neden 3-4 üründe churn fırlar?
+    Neden Böyle Bir Şey Oluyor? (Bankacılık Gerçeği):
+    +Ürün Yorgunluğu ve Masraflar: Banka şube hedeflerini tutturmak için müşteriye zorla 3. ve 4. ürünleri
+        (ekstra kredi kartı, zorunlu hayat sigortası, KMH/avans hesap) satmıştır. Müşteri ekstrede her ay aidat,
+        dosya masrafı ve sigorta kesintisi görünce sinirlenip bankayla tüm ilişkisini kesmektedir!
+    +Finansal Borç Sıkışıklığı: Bir kişinin aynı bankada 3-4 farklı kredi/ürün kullanması genelde borcu
+        borçla kapatmaya çalıştığını gösterir. Müşteri tıkandığında veya banka limitini kestiğinde hesapları
+        kapatıp icralık/kayıp duruma düşmektedir.
+
+8. "Neden veri yükleme işlemini tek bir Transaction (Atomicity - Ya Hep Ya Hiç) içine aldık?"
+   customers tablosuna veri yazıldıktan hemen sonra (örneğin elektrik kesintisi veya bellek hatasıyla)
+   customer_accounts yazımı patlarsa veritabanı yarım kalır (customers dolu, hesaplar boş).
+   İki tablo yazımını tek bir 'with engine.begin() as conn:' transaction bloğuna aldık; böylece
+   biri hata verirse PostgreSQL otomatik ROLLBACK yaparak her şeyi geri alır ve veri bütünlüğü (ACID) korunur.
+
+9. "Doğum tarihi ve dinamik yaş hesabında 1 yıllık kayma neden oluşur ve nasıl önledik?"
+   Doğum yılı sadece 'bugünün yılı - yaş' formülüyle hesaplanırsa, doğum günü henüz içinde bulunduğumuz
+   ay ve günden sonra olan kişilerin yaşı PostgreSQL'in AGE() fonksiyonunda 1 yaş küçük çıkar (Örn: Kasım 2026'da
+   Aralık 1996 doğumlu biri henüz doğum gününü kutlamadığı için 30 değil 29 görünür).
+   Bu yüzden henüz gelmemiş ay ve günlerde yılı 1 yıl daha geriye çekerek PostgreSQL yaşının Kaggle orijinal
+   yaşıyla birebir (%100) örtüşmesini sağladık.
+
+10. "Neden 'tc_no' ve 'customer_id' için manuel indeks oluşturmaktan kaçındık (Redundant Index)?"
+    PostgreSQL, şemada PRIMARY KEY ve UNIQUE olarak tanımlanan tüm sütunlar için arka planda zaten otomatik
+    olarak birer benzersiz B-Tree indeks oluşturur. Kodda tekrar CREATE INDEX yazmak aynı sütuna ikinci bir
+    kopya indeks açar (Redundant). Bu da gereksiz disk harcar ve INSERT/UPDATE işlemlerini yavaşlatır.
+    Bu sebeple sadece kısıtlaması olmayan sütunlara (is_churned, is_active_member vb.) manuel indeks tanımladık.
+"""
+"""
 ==============================================================================
 VERİTABANI KURULUM VE VERİ ZENGİNLEŞTİRME (DATA INGESTION & ENRICHMENT)
 ==============================================================================
@@ -90,8 +156,6 @@ def create_database_schema(engine):
     """
 
     create_indexes_query = """
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_tc_no ON customers(tc_no);
-    CREATE INDEX IF NOT EXISTS idx_accounts_customer_id ON customer_accounts(customer_id);
     CREATE INDEX IF NOT EXISTS idx_accounts_is_churned ON customer_accounts(is_churned);
     CREATE INDEX IF NOT EXISTS idx_accounts_is_active ON customer_accounts(is_active_member);
     CREATE INDEX IF NOT EXISTS idx_predictions_customer_id ON churn_predictions(customer_id);
@@ -103,20 +167,6 @@ def create_database_schema(engine):
         connection.execute(text(create_customers_table))
         connection.execute(text(create_accounts_table))
         connection.execute(text(create_predictions_table))
-        
-        # Eğer önceden 'national_id' olarak kalmışsa veri kaybetmeden 'tc_no' olarak yeniden adlandırıyoruz
-        rename_col_query = """
-        DO $$
-        BEGIN
-            IF EXISTS (
-                SELECT 1 FROM information_schema.columns 
-                WHERE table_name='customers' AND column_name='national_id'
-            ) THEN
-                ALTER TABLE customers RENAME COLUMN national_id TO tc_no;
-            END IF;
-        END $$;
-        """
-        connection.execute(text(rename_col_query))
 
         print("[*] B-Tree performans indeksleri kontrol ediliyor...")
         connection.execute(text(create_indexes_query))
@@ -163,14 +213,18 @@ def load_and_enrich_data():
     # 3. Şehir Dönüşümü (France -> İstanbul, Germany -> Ankara, Spain -> İzmir)
     df['city'] = df['Geography'].map(CITY_MAPPING).fillna("İstanbul")
 
-    # 4. Takvim Kurallarına Uygun Doğum Tarihi (date_of_birth) Türetimi
-    current_year = date.today().year
+    # 4. Takvim Kurallarına Uygun ve Yaş Kaymasını Önleyen Doğum Tarihi (date_of_birth) Türetimi
+    today = date.today()
     birth_dates = []
     for age in df['Age']:
-        birth_year = current_year - int(age)
         birth_month = random.randint(1, 12)
+        # Doğum ayı bugünün ayından büyükse (henüz o ay gelmediyse) yılı 1 küçült
+        birth_year = today.year - int(age) - (1 if birth_month > today.month else 0)
         max_days = calendar.monthrange(birth_year, birth_month)[1]
         birth_day = random.randint(1, max_days)
+        # Aynı ay içindeysek ve gün henüz gelmediyse yine yılı 1 küçült
+        if birth_month == today.month and birth_day > today.day:
+            birth_year -= 1
         birth_dates.append(date(birth_year, birth_month, birth_day))
     df['date_of_birth'] = birth_dates
 
@@ -192,26 +246,31 @@ def load_and_enrich_data():
     return df
 
 def insert_normalized_data(df, engine):
-    """Zenginleştirilmiş veriyi 3NF standartlarında 'customers' ve 'customer_accounts' tablolarına aktarır."""
-    print("[*] 1. Aşama: Müşteri kimlik bilgileri 'customers' tablosuna yazılıyor...")
-    customers_df = df[['tc_no', 'first_name', 'last_name', 'gender', 'date_of_birth', 'city']].copy()
-    customers_df.to_sql('customers', con=engine, if_exists='append', index=False)
-    print("[+] 10.000 müşteri kimlik kaydı 'customers' tablosuna aktarıldı.")
+    """
+    Zenginleştirilmiş veriyi 3NF standartlarında 'customers' ve 'customer_accounts' tablolarına aktarır.
+    ACID - Atomicity (Ya Hep Ya Hiç): İki tablo da tek bir transaction içinde yazılır.
+    Biri başarısız olursa PostgreSQL otomatik ROLLBACK yaparak veritabanının yarım kalmasını önler.
+    """
+    print("[*] Veriler tek bir Transaction içinde PostgreSQL'e yazılıyor (Atomicity - ACID)...")
+    with engine.begin() as conn:
+        print("[*] 1. Aşama: Müşteri kimlik bilgileri 'customers' tablosuna yazılıyor...")
+        customers_df = df[['tc_no', 'first_name', 'last_name', 'gender', 'date_of_birth', 'city']].copy()
+        customers_df.to_sql('customers', con=conn, if_exists='append', index=False)
+        print("[+] 10.000 müşteri kimlik kaydı 'customers' tablosuna aktarıldı.")
 
-    # Veritabanında otomatik oluşan customer_id değerlerini çekiyoruz
-    with engine.connect() as conn:
+        # Veritabanında otomatik oluşan customer_id değerlerini çekiyoruz
         id_mapping = pd.read_sql(text("SELECT customer_id, tc_no FROM customers ORDER BY customer_id;"), con=conn)
 
-    # customer_id'yi hesap tablosuna bağlıyoruz
-    accounts_df = pd.merge(df, id_mapping, on='tc_no')
-    accounts_df = accounts_df[[
-        'customer_id', 'credit_score', 'balance', 'tenure', 'num_of_products',
-        'has_credit_card', 'is_active_member', 'estimated_salary', 'is_churned'
-    ]]
+        # customer_id'yi hesap tablosuna bağlıyoruz
+        accounts_df = pd.merge(df, id_mapping, on='tc_no')
+        accounts_df = accounts_df[[
+            'customer_id', 'credit_score', 'balance', 'tenure', 'num_of_products',
+            'has_credit_card', 'is_active_member', 'estimated_salary', 'is_churned'
+        ]]
 
-    print("[*] 2. Aşama: Finansal portföy bilgileri 'customer_accounts' tablosuna yazılıyor...")
-    accounts_df.to_sql('customer_accounts', con=engine, if_exists='append', index=False)
-    print("[+] 10.000 müşteri hesap kaydı 'customer_accounts' tablosuna başarıyla aktarıldı.")
+        print("[*] 2. Aşama: Finansal portföy bilgileri 'customer_accounts' tablosuna yazılıyor...")
+        accounts_df.to_sql('customer_accounts', con=conn, if_exists='append', index=False)
+        print("[+] 10.000 müşteri hesap kaydı 'customer_accounts' tablosuna başarıyla aktarıldı.")
 
 if __name__ == "__main__":
     db_uri = get_connection_string()

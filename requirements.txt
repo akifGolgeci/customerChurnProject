@@ -16,5 +16,14 @@ psycopg2-binary>=2.9.0
 # Güvenlik ve Çevre Değişkenleri Yönetimi
 python-dotenv>=1.0.0
 
-# Makine Öğrenmesi Modeli ve Metrikler
+# Makine Öğrenmesi Modelleri ve Metrikler
 scikit-learn>=1.3.0
+xgboost>=2.0.0
+joblib>=1.3.0
+
+# Backend Web API, DTO Validasyon, Swagger UI ve Redis Cache
+Flask>=3.0.0
+flask-cors>=4.0.0
+flask-swagger-ui>=4.11.1
+pydantic>=2.0.0
+redis>=5.0.0
