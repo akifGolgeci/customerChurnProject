@@ -158,7 +158,7 @@ def create_database_schema(engine):
     create_indexes_query = """
     CREATE INDEX IF NOT EXISTS idx_accounts_is_churned ON customer_accounts(is_churned);
     CREATE INDEX IF NOT EXISTS idx_accounts_is_active ON customer_accounts(is_active_member);
-    CREATE INDEX IF NOT EXISTS idx_predictions_customer_id ON churn_predictions(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_predictions_latest ON churn_predictions(customer_id, prediction_date DESC, prediction_id DESC);
     CREATE INDEX IF NOT EXISTS idx_predictions_churn_prob ON churn_predictions(predicted_churn, churn_probability DESC);
     """
 

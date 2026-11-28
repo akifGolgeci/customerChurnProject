@@ -1,0 +1,234 @@
+"""
+==============================================================================
+OPENAPI 3.0 / SWAGGER ŞEMA ÜRETİCİSİ (swagger_spec.py)
+==============================================================================
+Python 3.14 ile uyumsuz olan eski flasgger kütüphanesi yerine, doğrudan
+Pydantic DTO sınıflarımızdan (.model_json_schema) beslenen modern bir OpenAPI 3.0
+dokümantasyonu üretir. /apidocs adresindeki Swagger UI bu şemayı okur.
+==============================================================================
+"""
+
+from typing import Dict, Type
+from pydantic import BaseModel
+from dtos.customer_dto import (
+    CustomerCreateRequestDTO,
+    CustomerCreateResponseDTO,
+    CustomerDeleteResponseDTO,
+    CustomerResponseDTO,
+    CustomerUpdateRequestDTO,
+    CustomerUpdateResponseDTO,
+    PaginatedRiskyCustomersResponseDTO,
+    PredictSimulationRequestDTO,
+    PredictSimulationResponseDTO,
+    PredictionHistoryResponseDTO,
+)
+
+
+def _extract_pydantic_schemas(models: list[Type[BaseModel]]) -> Dict:
+    """Pydantic DTO'larının JSON şemalarını OpenAPI components.schemas formatına çevirir."""
+    schemas = {}
+    for model in models:
+        raw_schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
+        defs = raw_schema.pop("$defs", {})
+        for def_name, def_schema in defs.items():
+            schemas[def_name] = def_schema
+        schemas[model.__name__] = raw_schema
+    return schemas
+
+
+def build_openapi_spec() -> Dict:
+    """Tüm API uç noktalarını, parametrelerini ve DTO şemalarını içeren OpenAPI 3.0 sözlüğü döndürür."""
+    dto_models = [
+        CustomerCreateRequestDTO,
+        CustomerCreateResponseDTO,
+        CustomerUpdateRequestDTO,
+        CustomerUpdateResponseDTO,
+        CustomerDeleteResponseDTO,
+        CustomerResponseDTO,
+        PredictSimulationRequestDTO,
+        PredictSimulationResponseDTO,
+        PredictionHistoryResponseDTO,
+        PaginatedRiskyCustomersResponseDTO,
+    ]
+
+    return {
+        # OpenAPI 3.1.0, Pydantic v2'nin ürettiği JSON Schema 2020-12 (anyOf/null) yapısını tam destekler
+        "openapi": "3.1.0",
+        "info": {
+            "title": "Banka Müşteri Kaybı (Churn) Tahmin & Yönetim API",
+            "version": "1.0.0",
+            "description": (
+                "PostgreSQL (3NF), Redis Cache (Fallback), XGBoost ML Pipeline ve "
+                "Katmanlı Flask Mimarisi ile geliştirilmiş kurumsal bankacılık API dokümantasyonu."
+            ),
+        },
+        "servers": [{"url": "/", "description": "Aktif Sunucu"}],
+        "components": {
+            "schemas": _extract_pydantic_schemas(dto_models)
+        },
+        "paths": {
+            "/api/health": {
+                "get": {
+                    "tags": ["Sistem"],
+                    "summary": "Sistem Sağlık Kontrolü (DB, ML Model, Redis)",
+                    "responses": {
+                        "200": {"description": "PostgreSQL ve XGBoost hazır (UP veya DEGRADED)"},
+                        "503": {"description": "Kritik bileşenlerden biri çalışmıyor"},
+                    },
+                }
+            },
+            "/api/customers/lookup": {
+                "get": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "T.C. Kimlik No veya Müşteri ID ile Tekil Müşteri Sorgula (Redis Cache Destekli)",
+                    "parameters": [
+                        {"name": "tc_no", "in": "query", "schema": {"type": "string"}, "description": "11 Haneli T.C. Kimlik No"},
+                        {"name": "customer_id", "in": "query", "schema": {"type": "integer"}, "description": "Müşteri ID (örn: 1)"},
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Müşteri profili ve en son tarihli churn tahmini",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CustomerResponseDTO"}}},
+                        },
+                        "404": {"description": "Müşteri bulunamadı"},
+                    },
+                }
+            },
+            "/api/customers/{customer_id}/history": {
+                "get": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Müşterinin Geçmiş Churn Tahmin Tarihçesi",
+                    "parameters": [
+                        {"name": "customer_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Zaman sıralı geçmiş tahmin listesi",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PredictionHistoryResponseDTO"}}},
+                        },
+                        "404": {"description": "Müşteri bulunamadı"},
+                    },
+                }
+            },
+            "/api/customers/risky": {
+                "get": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Riskli Müşterileri Sayfalamalı (Paging) Listele (Varsayılan: 50 kayıt)",
+                    "parameters": [
+                        {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                        {"name": "min_prob", "in": "query", "schema": {"type": "number", "default": 0.0}},
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Sayfalanmış riskli müşteriler listesi",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PaginatedRiskyCustomersResponseDTO"}}},
+                        }
+                    },
+                }
+            },
+            "/api/customers": {
+                "post": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Yeni Müşteri Ekle + İlk Churn Tahminini Veritabanına Kaydet",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/CustomerCreateRequestDTO"},
+                                "example": {
+                                    "tc_no": "48291038472",
+                                    "first_name": "Ahmet",
+                                    "last_name": "Yılmaz",
+                                    "gender": "Male",
+                                    "date_of_birth": "15-05-1982",
+                                    "city": "Ankara",
+                                    "credit_score": 680,
+                                    "balance": 125000.0,
+                                    "tenure": 4,
+                                    "num_of_products": 3,
+                                    "has_credit_card": True,
+                                    "is_active_member": False,
+                                    "estimated_salary": 95000.0,
+                                },
+                            }
+                        },
+                    },
+                    "responses": {
+                        "201": {"description": "Müşteri ve ilk tahmin kaydedildi"},
+                        "400": {"description": "DTO doğrulama hatası"},
+                        "409": {"description": "Mükerrer T.C. Kimlik Numarası"},
+                    },
+                }
+            },
+            "/api/customers/{customer_id}": {
+                "put": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Müşteriyi Güncelle + Sadece Bu Müşteri İçin Yeni Tahmin Üret (Tarihçeye Ekle)",
+                    "parameters": [
+                        {"name": "customer_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/CustomerUpdateRequestDTO"},
+                                "example": {
+                                    "balance": 0.0,
+                                    "is_active_member": False,
+                                    "num_of_products": 3,
+                                },
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Güncelleme başarılı, yeni tahmin tarihçeye eklendi"},
+                        "400": {"description": "Validasyon veya null değer hatası"},
+                        "404": {"description": "Müşteri bulunamadı"},
+                    },
+                },
+                "delete": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Müşteriyi Sil (CASCADE ile Hesap/Tahmin Temizliği + Cache Invalidation)",
+                    "parameters": [
+                        {"name": "customer_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {
+                        "200": {"description": "Müşteri silindi"},
+                        "404": {"description": "Müşteri bulunamadı"},
+                    },
+                },
+            },
+            "/api/predict": {
+                "post": {
+                    "tags": ["Yapay Zeka Simülasyonu"],
+                    "summary": "Canlı Churn Simülasyonu (Veritabanına Kaydetmez, Grafik Faktörleri Döner)",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/PredictSimulationRequestDTO"},
+                                "example": {
+                                    "gender": "Female",
+                                    "city": "Ankara",
+                                    "age": 48,
+                                    "credit_score": 610,
+                                    "balance": 140000.0,
+                                    "tenure": 5,
+                                    "num_of_products": 3,
+                                    "is_active_member": False,
+                                    "estimated_salary": 85000.0,
+                                },
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Anlık olasılık, risk seviyesi, tavsiye ve grafik faktörleri",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PredictSimulationResponseDTO"}}},
+                        }
+                    },
+                }
+            },
+        },
+    }

@@ -1,0 +1,180 @@
+"""
+==============================================================================
+BİRİM TESTLERİ (tests/test_dtos.py)
+==============================================================================
+Python'ın yerleşik unittest modülü ile DTO validasyonlarını, kontrol katmanı
+query doğrulamasını, finansal truncation davranışını ve ChurnService dinamik
+özellik ağırlıklarını test eder.
+Çalıştırmak için: python -m unittest discover -s tests -v
+==============================================================================
+"""
+
+import unittest
+from pydantic import ValidationError
+
+from app import create_app
+from dtos.customer_dto import (
+    CustomerCreateRequestDTO,
+    CustomerUpdateRequestDTO,
+    PredictSimulationRequestDTO,
+)
+from services.churn_service import ChurnService
+
+
+class TestDTOValidations(unittest.TestCase):
+    """DTO doğrulama, whitespace, null, ekstra alan ve truncation testleri."""
+
+    def test_create_dto_valid_turkish_date_and_truncation(self):
+        dto = CustomerCreateRequestDTO(
+            tc_no=" 48291038472 ",
+            first_name="  mehmet   ali  ",
+            last_name=" yılmaz ",
+            gender=" Male ",
+            date_of_birth="20-05-1990",
+            city=" istanbul ",
+            balance=1234.569,
+            estimated_salary=50000.199,
+        )
+        self.assertEqual(dto.tc_no, "48291038472")
+        self.assertEqual(dto.first_name, "Mehmet Ali")
+        self.assertEqual(dto.last_name, "Yılmaz")
+        self.assertEqual(dto.gender, "Male")
+        self.assertEqual(dto.city, "İstanbul")
+        self.assertEqual(dto.balance, 1234.56)
+        self.assertEqual(dto.estimated_salary, 50000.19)
+        self.assertEqual(dto.credit_score, 600)
+        self.assertEqual(dto.tenure, 0)
+
+    def test_create_dto_rejects_extra_misspelled_field(self):
+        with self.assertRaises(ValidationError):
+            CustomerCreateRequestDTO(
+                tc_no="48291038472",
+                first_name="Ahmet",
+                last_name="Kaya",
+                gender="Male",
+                date_of_birth="20-05-1990",
+                city="Ankara",
+                estimated_salary=40000.0,
+                balans=1000.0,
+            )
+
+    def test_create_dto_rejects_underage_and_invalid_tc(self):
+        with self.assertRaises(ValidationError):
+            CustomerCreateRequestDTO(
+                tc_no="08291038472",
+                first_name="Ahmet",
+                last_name="Kaya",
+                gender="Male",
+                date_of_birth="20-05-1990",
+                city="Ankara",
+                estimated_salary=40000.0,
+            )
+        with self.assertRaises(ValidationError):
+            CustomerCreateRequestDTO(
+                tc_no="48291038472",
+                first_name="Genç",
+                last_name="Müşteri",
+                gender="Male",
+                date_of_birth="01-01-2015",
+                city="Ankara",
+                estimated_salary=40000.0,
+            )
+
+    def test_create_dto_rejects_newline_and_tab_in_name(self):
+        with self.assertRaises(ValidationError):
+            CustomerCreateRequestDTO(
+                tc_no="48291038472",
+                first_name="Ahmet\nAli",
+                last_name="Kaya",
+                gender="Male",
+                date_of_birth="20-05-1990",
+                city="Ankara",
+                estimated_salary=40000.0,
+            )
+
+    def test_update_dto_rejects_explicit_null_and_extra_field_and_truncates(self):
+        with self.assertRaises(ValidationError):
+            CustomerUpdateRequestDTO(balance=None)
+
+        with self.assertRaises(ValidationError):
+            CustomerUpdateRequestDTO(city="Ankara", balance=None)
+
+        with self.assertRaises(ValidationError):
+            CustomerUpdateRequestDTO(balans=500.0)
+
+        valid_update = CustomerUpdateRequestDTO(balance=19.999)
+        self.assertEqual(valid_update.balance, 19.99)
+
+    def test_simulation_dto_forbids_extra_fields(self):
+        with self.assertRaises(ValidationError):
+            PredictSimulationRequestDTO(
+                gender="Female",
+                city="izmir",
+                age=35,
+                credit_score=650,
+                balance=10000.0,
+                tenure=3,
+                num_of_products=2,
+                is_active_member=True,
+                estimated_salary=60000.0,
+                extra_field="unexpected",
+            )
+
+
+class TestControllerAndChurnService(unittest.TestCase):
+    """Controller query doğrulaması, Global Error Handler ve ChurnService testleri."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = create_app()
+        cls.client = cls.app.test_client()
+
+    def test_risky_customers_rejects_non_numeric_query_params(self):
+        resp = self.client.get("/api/customers/risky?page=abc")
+        self.assertEqual(resp.status_code, 400)
+        body = resp.get_json()
+        self.assertEqual(body["error_code"], "BUSINESS_VALIDATION_ERROR")
+
+    def test_lookup_rejects_invalid_tc_and_dual_params(self):
+        resp_invalid = self.client.get("/api/customers/lookup?tc_no=123")
+        self.assertEqual(resp_invalid.status_code, 400)
+
+        resp_both = self.client.get("/api/customers/lookup?tc_no=48291038472&customer_id=1")
+        self.assertEqual(resp_both.status_code, 400)
+
+    def test_post_empty_body_returns_400_not_500(self):
+        resp = self.client.post("/api/customers", data="", content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()["error_code"], "BUSINESS_VALIDATION_ERROR")
+
+    def test_update_misspelled_field_returns_400_validation_error(self):
+        resp = self.client.put(
+            "/api/customers/1",
+            json={"balans": 5000},
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()["error_code"], "VALIDATION_ERROR")
+
+    def test_churn_service_loads_dynamic_feature_importances(self):
+        service = ChurnService()
+        if service.is_ready():
+            self.assertGreater(len(service.feature_importances), 0)
+            self.assertIn("num_of_products", service.feature_importances)
+            sim_dto = PredictSimulationRequestDTO(
+                gender="Female",
+                city="Ankara",
+                age=48,
+                credit_score=610,
+                balance=140000.0,
+                tenure=5,
+                num_of_products=3,
+                is_active_member=False,
+                estimated_salary=85000.0,
+            )
+            result = service.simulate_with_chart_data(sim_dto)
+            self.assertGreater(result.risk_factors[0].impact_score, 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
