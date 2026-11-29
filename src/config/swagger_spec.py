@@ -59,7 +59,7 @@ def _extract_pydantic_schemas(models: list[Type[BaseModel]]) -> Dict:
 
 
 def build_openapi_spec() -> Dict:
-    """Tüm API uç noktalarını, parametrelerini ve DTO şemalarını içeren OpenAPI 3.0 sözlüğü döndürür."""
+    """Tüm API uç noktalarını, parametrelerini ve DTO şemalarını içeren OpenAPI 3.1 sözlüğü döndürür."""
     dto_models = [
         CustomerCreateRequestDTO,
         CustomerCreateResponseDTO,

@@ -42,10 +42,9 @@ from xgboost import XGBClassifier                 # Güçlü, ağaç tabanlı Gr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.config.db_config import get_connection_string       # Veritabanı bağlantı adresini getiren harici fonksiyon
-from src.ml.features import apply_feature_engineering    # Eğitim ve API'nin aynı hesaplamayı yapması için ortak modül
+from src.ml.features import MODEL_VERSION, apply_feature_engineering    # Eğitim ve API'nin aynı hesaplamayı yapması için ortak modül
 
-# Model versiyonu ve kaydedileceği klasör yolu
-MODEL_VERSION = "XGBoost_Advanced_F1_Maximized_v4.0"
+# Modelin kaydedileceği klasör yolu
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
 
@@ -180,8 +179,9 @@ def build_and_train_pipeline(X, y):
     precisions, recalls, thresholds = precision_recall_curve(y_test, y_proba)
     
     # Her eşik değeri için F1-Skoru formülü: (2 * Precision * Recall) / (Precision + Recall)
-    # 1e-8: Sıfıra bölünme riskini engeller
-    fscores = (2 * precisions * recalls) / (precisions + recalls + 1e-8)
+    # NOT: precision_recall_curve çıktısında precisions/recalls N+1, thresholds N elemanlıdır;
+    # IndexError riskini önlemek için son eleman ([:-1]) hariç tutularak hesaplanır.
+    fscores = (2 * precisions[:-1] * recalls[:-1]) / (precisions[:-1] + recalls[:-1] + 1e-8)
     
     # En yüksek F1 skorunun bulunduğu indeksi ve o indeksteki optimum eşik değerini buluyoruz
     best_idx = np.argmax(fscores)

@@ -1,6 +1,6 @@
 """
 ==============================================================================
-GLOBAL HATA YAKALAYICILAR (exception/error_handlers.py)
+GLOBAL HATA YAKALAYICILAR (src/exceptions/error_handlers.py)
 ==============================================================================
 Java Spring Boot'taki @ControllerAdvice yapısının Flask karşılığıdır.
 Controller ve Service katmanlarından fırlatılan tüm hataları tek merkezden

@@ -10,7 +10,11 @@ ve sayfalanmış riskli müşteri listesi şemalarını içerir.
 from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from src.validations.validators import normalize_and_validate_city, strip_literal_input
+from src.validations.validators import (
+    normalize_and_validate_city,
+    strip_literal_input,
+    truncate_financial_amount,
+)
 
 
 # ==============================================================================
@@ -41,6 +45,12 @@ class PredictSimulationRequestDTO(BaseModel):
     def validate_sim_city(cls, value: str) -> str:
         return normalize_and_validate_city(value)
 
+    @field_validator("balance", "estimated_salary")
+    @classmethod
+    def truncate_sim_money_fields(cls, value: float) -> float:
+        """Simülasyon ekranındaki bakiye ve maaş küsuratlarını yuvarlamadan keser."""
+        return truncate_financial_amount(value)
+
 
 # ==============================================================================
 # 2. RESPONSE (ÇIKTI) DTO SINIFLARI
@@ -69,7 +79,7 @@ class PredictSimulationResponseDTO(BaseModel):
     predicted_churn: bool
     churn_probability: float
     risk_percentage: float
-    threshold_used: float                   # Modelin karar sınırı (0.5816 -> %58.16)
+    threshold_used: float                   # Modelin karar sınırı (optimal_threshold.joblib üzerinden dinamik okunur)
     risk_level: str                         # "Düşük Risk", "Orta Risk" veya "Yüksek Risk"
     recommendation: str                     # Banka çalışanı için aksiyon önerisi
     risk_factors: List[RiskFactorDTO]       # Frontend'de çubuk grafik çizmek için faktör listesi

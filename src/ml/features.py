@@ -12,6 +12,9 @@ BİREBİR AYNI olması zorunludur. Bu dosya tek gerçek kaynak (Single Source of
 
 import pandas as pd  # Gelen ham verileri tablo (DataFrame) formatında işlemek için
 
+# Eğitim (train_model.py) ve canlı API (churn_service.py) tarafından ortak kullanılan model sürüm etiketi
+MODEL_VERSION = "XGBoost_Advanced_F1_Maximized_v4.0"
+
 # XGBoost Pipeline'ının eğitildiği ve canlıda tahmin yaparken beklediği KESİN sütun sırası.
 # Sütunların sırası veya adı değişirse model hata verir ya da yanlış tahmin üretir.
 MODEL_INPUT_COLUMNS = [

@@ -10,6 +10,7 @@ query doğrulamasını, finansal truncation davranışını ve ChurnService dina
 """
 
 import unittest
+from unittest.mock import MagicMock
 from pydantic import ValidationError
 
 from app import create_app
@@ -19,6 +20,7 @@ from src.dtos.customer_dto import (
 )
 from src.dtos.prediction_dto import PredictSimulationRequestDTO
 from src.services.churn_service import ChurnService
+from src.services.customer_service import CustomerService
 
 
 class TestDTOValidations(unittest.TestCase):
@@ -183,6 +185,101 @@ class TestControllerAndChurnService(unittest.TestCase):
             )
             result = service.simulate_with_chart_data(sim_dto)
             self.assertGreater(result.risk_factors[0].impact_score, 0.0)
+
+
+class TestCustomerServiceMocked(unittest.TestCase):
+    """CustomerService Cache HIT/MISS, Fallback ve Cache Invalidation testleri (Mock ile)."""
+
+    def _sample_row(self):
+        return {
+            "customer_id": 1,
+            "tc_no": "48291038472",
+            "first_name": "Ahmet",
+            "last_name": "Yılmaz",
+            "gender": "Male",
+            "date_of_birth": "1990-05-20",
+            "age": 36,
+            "city": "İstanbul",
+            "credit_score": 700,
+            "balance": 50000.0,
+            "tenure": 3,
+            "num_of_products": 2,
+            "has_credit_card": True,
+            "is_active_member": True,
+            "estimated_salary": 80000.0,
+            "is_churned": False,
+            "predicted_churn": False,
+            "churn_probability": 0.15,
+            "model_version": "XGBoost_Advanced_F1_Maximized_v4.0",
+            "prediction_date": "2026-11-29 12:00:00",
+        }
+
+    def test_lookup_cache_hit_skips_repository(self):
+        repo = MagicMock()
+        cache = MagicMock()
+        churn = MagicMock()
+        churn.classify_risk_level.return_value = "Düşük Risk"
+
+        cached_payload = {
+            **self._sample_row(),
+            "latest_prediction": {
+                "predicted_churn": False,
+                "churn_probability": 0.15,
+                "risk_percentage": 15.0,
+                "risk_level": "Düşük Risk",
+                "model_version": "XGBoost_Advanced_F1_Maximized_v4.0",
+                "prediction_date": "2026-11-29 12:00:00",
+            },
+            "data_source": "PostgreSQL",
+        }
+        cache.get_json.return_value = cached_payload
+
+        service = CustomerService(repo, cache, churn)
+        result = service.lookup_customer(tc_no="48291038472")
+
+        self.assertEqual(result.data_source, "Redis Cache")
+        repo.get_customer_by_tc.assert_not_called()
+
+    def test_lookup_cache_miss_queries_repo_and_populates_both_keys(self):
+        repo = MagicMock()
+        cache = MagicMock()
+        churn = MagicMock()
+        churn.classify_risk_level.return_value = "Düşük Risk"
+
+        cache.get_json.return_value = None
+        repo.get_customer_by_tc.return_value = self._sample_row()
+
+        service = CustomerService(repo, cache, churn)
+        result = service.lookup_customer(tc_no="48291038472")
+
+        self.assertEqual(result.data_source, "PostgreSQL")
+        repo.get_customer_by_tc.assert_called_once_with("48291038472")
+        self.assertEqual(cache.set_json.call_count, 2)
+
+    def test_update_customer_repredicts_and_invalidates_cache(self):
+        repo = MagicMock()
+        cache = MagicMock()
+        churn = MagicMock()
+        churn.classify_risk_level.return_value = "Yüksek Risk"
+        churn.predict_for_customer.return_value = {
+            "predicted_churn": True,
+            "churn_probability": 0.82,
+            "risk_percentage": 82.0,
+            "risk_level": "Yüksek Risk",
+            "model_version": "XGBoost_Advanced_F1_Maximized_v4.0",
+        }
+
+        updated_row = {**self._sample_row(), "balance": 0.0, "predicted_churn": True, "churn_probability": 0.82}
+        repo.get_customer_by_id.side_effect = [self._sample_row(), updated_row]
+
+        service = CustomerService(repo, cache, churn)
+        dto = CustomerUpdateRequestDTO(balance=0.0)
+        result = service.update_customer(1, dto)
+
+        churn.predict_for_customer.assert_called_once()
+        repo.update_customer_and_insert_prediction.assert_called_once()
+        cache.invalidate_customer.assert_called_once_with(customer_id=1, tc_no="48291038472")
+        self.assertTrue(result.customer.latest_prediction.predicted_churn)
 
 
 if __name__ == "__main__":

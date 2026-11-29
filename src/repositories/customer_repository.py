@@ -186,14 +186,11 @@ class CustomerRepository:
         count_query = text("SELECT COUNT(*) FROM customers;")
 
         data_query = text("""
-            WITH latest_predictions AS (
-                SELECT DISTINCT ON (customer_id)
-                    customer_id,
-                    predicted_churn,
-                    churn_probability,
-                    prediction_date
-                FROM churn_predictions
-                ORDER BY customer_id, prediction_date DESC, prediction_id DESC
+            WITH paged_customers AS (
+                SELECT customer_id, tc_no, first_name, last_name, gender, date_of_birth, city
+                FROM customers
+                ORDER BY customer_id ASC
+                LIMIT :limit OFFSET :offset
             )
             SELECT
                 c.customer_id,
@@ -209,11 +206,16 @@ class CustomerRepository:
                 p.predicted_churn,
                 p.churn_probability::FLOAT AS churn_probability,
                 p.prediction_date::TEXT AS prediction_date
-            FROM customers c
+            FROM paged_customers c
             JOIN customer_accounts a ON c.customer_id = a.customer_id
-            LEFT JOIN latest_predictions p ON c.customer_id = p.customer_id
-            ORDER BY c.customer_id ASC
-            LIMIT :limit OFFSET :offset;
+            LEFT JOIN LATERAL (
+                SELECT predicted_churn, churn_probability, prediction_date
+                FROM churn_predictions
+                WHERE customer_id = c.customer_id
+                ORDER BY prediction_date DESC, prediction_id DESC
+                LIMIT 1
+            ) p ON TRUE
+            ORDER BY c.customer_id ASC;
         """)
 
         params = {"limit": limit, "offset": offset}

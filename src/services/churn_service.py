@@ -18,13 +18,12 @@ from src.dtos.prediction_dto import (
     RiskFactorDTO,
 )
 from src.exceptions.exceptions import ModelNotLoadedError
-from src.ml.features import apply_feature_engineering
+from src.ml.features import MODEL_VERSION, apply_feature_engineering
 from src.config.logger import get_logger
 
 logger = get_logger(__name__)
 
 MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
-MODEL_VERSION = "XGBoost_Advanced_F1_Maximized_v4.0"
 
 
 class ChurnService:
