@@ -114,7 +114,7 @@ class CustomerRepository:
             raise DatabaseOperationError()
 
     def get_risky_customers_paginated(
-        self, page: int = 1, limit: int = 50, min_prob: float = 0.0
+        self, page: int = 1, limit: int = 50
     ) -> Tuple[List[Dict], int]:
         """
         Her müşterinin SADECE en son tarihli tahminini baz alarak riskli olanları sayfalar (Paging).
@@ -123,7 +123,7 @@ class CustomerRepository:
         offset = (page - 1) * limit
 
         # 1. CTE (Common Table Expression) önce her müşteri için en son tarihli tahmini ayırır,
-        #    ardından dışarıda predicted_churn = TRUE ve min_prob filtresini uygular.
+        #    ardından dışarıda predicted_churn = TRUE filtresini uygular.
         base_cte = """
             WITH latest_predictions AS (
                 SELECT DISTINCT ON (customer_id)
@@ -139,8 +139,7 @@ class CustomerRepository:
         count_query = text(base_cte + """
             SELECT COUNT(*)
             FROM latest_predictions p
-            WHERE p.predicted_churn = TRUE
-              AND p.churn_probability >= :min_prob;
+            WHERE p.predicted_churn = TRUE;
         """)
 
         data_query = text(base_cte + """
@@ -160,15 +159,14 @@ class CustomerRepository:
             JOIN customer_accounts a ON c.customer_id = a.customer_id
             JOIN latest_predictions p ON c.customer_id = p.customer_id
             WHERE p.predicted_churn = TRUE
-              AND p.churn_probability >= :min_prob
             ORDER BY p.churn_probability DESC, c.customer_id ASC
             LIMIT :limit OFFSET :offset;
         """)
 
-        params = {"min_prob": min_prob, "limit": limit, "offset": offset}
+        params = {"limit": limit, "offset": offset}
         try:
             with self.engine.connect() as conn:
-                total_count = conn.execute(count_query, {"min_prob": min_prob}).scalar() or 0
+                total_count = conn.execute(count_query).scalar() or 0
                 rows = conn.execute(data_query, params).mappings().all()
                 return [dict(r) for r in rows], int(total_count)
         except SQLAlchemyError as exc:
@@ -176,22 +174,92 @@ class CustomerRepository:
             raise DatabaseOperationError()
 
     def get_all_customers_paginated(
-        self, page: int = 1, limit: int = 50
+        self,
+        page: int = 1,
+        limit: int = 50,
+        min_risk: Optional[float] = None,
+        max_risk: Optional[float] = None,
     ) -> Tuple[List[Dict], int]:
         """
         Tüm müşterileri ve varsa en son tarihli churn tahminlerini sayfalamalı (Paging) döndürür.
+        Opsiyonel olarak min_risk / max_risk (0.0 - 1.0) risk olasılığı aralığı ile filtrelenebilir.
         """
         offset = (page - 1) * limit
 
-        count_query = text("SELECT COUNT(*) FROM customers;")
+        # Risk filtresi yoksa önce 50 müşteriyi çekip sadece onlar için LATERAL JOIN çalıştır (maksimum hız)
+        if min_risk is None and max_risk is None:
+            count_query = text("SELECT COUNT(*) FROM customers;")
+            data_query = text("""
+                WITH paged_customers AS (
+                    SELECT customer_id, tc_no, first_name, last_name, gender, date_of_birth, city
+                    FROM customers
+                    ORDER BY customer_id ASC
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT
+                    c.customer_id,
+                    c.tc_no,
+                    c.first_name || ' ' || c.last_name AS full_name,
+                    c.gender,
+                    c.city,
+                    EXTRACT(YEAR FROM AGE(CURRENT_DATE, c.date_of_birth))::INT AS age,
+                    a.balance::FLOAT AS balance,
+                    a.credit_score,
+                    a.num_of_products,
+                    a.is_active_member,
+                    p.predicted_churn,
+                    p.churn_probability::FLOAT AS churn_probability,
+                    p.prediction_date::TEXT AS prediction_date
+                FROM paged_customers c
+                JOIN customer_accounts a ON c.customer_id = a.customer_id
+                LEFT JOIN LATERAL (
+                    SELECT predicted_churn, churn_probability, prediction_date
+                    FROM churn_predictions
+                    WHERE customer_id = c.customer_id
+                    ORDER BY prediction_date DESC, prediction_id DESC
+                    LIMIT 1
+                ) p ON TRUE
+                ORDER BY c.customer_id ASC;
+            """)
+            try:
+                with self.engine.connect() as conn:
+                    total_count = conn.execute(count_query).scalar() or 0
+                    rows = conn.execute(data_query, {"limit": limit, "offset": offset}).mappings().all()
+                    return [dict(r) for r in rows], int(total_count)
+            except SQLAlchemyError as exc:
+                logger.error(f"Sayfalamalı tüm müşteriler listesi hatası: {exc}")
+                raise DatabaseOperationError()
 
-        data_query = text("""
-            WITH paged_customers AS (
-                SELECT customer_id, tc_no, first_name, last_name, gender, date_of_birth, city
-                FROM customers
-                ORDER BY customer_id ASC
-                LIMIT :limit OFFSET :offset
+        # Risk aralığı filtresi girilmişse: en son tahmin üzerinden aralık filtresi uygula
+        conditions = []
+        filter_params = {}
+        if min_risk is not None:
+            conditions.append("p.churn_probability >= :min_risk")
+            filter_params["min_risk"] = min_risk
+        if max_risk is not None:
+            conditions.append("p.churn_probability <= :max_risk")
+            filter_params["max_risk"] = max_risk
+
+        where_clause = "WHERE " + " AND ".join(conditions)
+        base_cte = """
+            WITH latest_predictions AS (
+                SELECT DISTINCT ON (customer_id)
+                    customer_id,
+                    predicted_churn,
+                    churn_probability,
+                    prediction_date
+                FROM churn_predictions
+                ORDER BY customer_id, prediction_date DESC, prediction_id DESC
             )
+        """
+
+        count_query = text(base_cte + f"""
+            SELECT COUNT(*)
+            FROM latest_predictions p
+            {where_clause};
+        """)
+
+        data_query = text(base_cte + f"""
             SELECT
                 c.customer_id,
                 c.tc_no,
@@ -206,26 +274,23 @@ class CustomerRepository:
                 p.predicted_churn,
                 p.churn_probability::FLOAT AS churn_probability,
                 p.prediction_date::TEXT AS prediction_date
-            FROM paged_customers c
+            FROM customers c
             JOIN customer_accounts a ON c.customer_id = a.customer_id
-            LEFT JOIN LATERAL (
-                SELECT predicted_churn, churn_probability, prediction_date
-                FROM churn_predictions
-                WHERE customer_id = c.customer_id
-                ORDER BY prediction_date DESC, prediction_id DESC
-                LIMIT 1
-            ) p ON TRUE
-            ORDER BY c.customer_id ASC;
+            JOIN latest_predictions p ON c.customer_id = p.customer_id
+            {where_clause}
+            ORDER BY p.churn_probability DESC, c.customer_id ASC
+            LIMIT :limit OFFSET :offset;
         """)
 
-        params = {"limit": limit, "offset": offset}
         try:
             with self.engine.connect() as conn:
-                total_count = conn.execute(count_query).scalar() or 0
-                rows = conn.execute(data_query, params).mappings().all()
+                total_count = conn.execute(count_query, filter_params).scalar() or 0
+                rows = conn.execute(
+                    data_query, {**filter_params, "limit": limit, "offset": offset}
+                ).mappings().all()
                 return [dict(r) for r in rows], int(total_count)
         except SQLAlchemyError as exc:
-            logger.error(f"Sayfalamalı tüm müşteriler listesi hatası: {exc}")
+            logger.error(f"Risk aralıklı müşteri listesi hatası: {exc}")
             raise DatabaseOperationError()
 
     def create_customer_with_prediction(

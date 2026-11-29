@@ -135,16 +135,38 @@ class TestControllerAndChurnService(unittest.TestCase):
         resp = self.client.get("/api/customers/risky?page=abc")
         self.assertEqual(resp.status_code, 400)
         body = resp.get_json()
-        self.assertEqual(body["error_code"], "BUSINESS_VALIDATION_ERROR")
+        self.assertEqual(body["error_code"], "VALIDATION_ERROR")
 
     def test_all_customers_rejects_invalid_pagination_params(self):
         resp_bad_page = self.client.get("/api/customers?page=abc")
         self.assertEqual(resp_bad_page.status_code, 400)
-        self.assertEqual(resp_bad_page.get_json()["error_code"], "BUSINESS_VALIDATION_ERROR")
+        self.assertEqual(resp_bad_page.get_json()["error_code"], "VALIDATION_ERROR")
 
         resp_bad_limit = self.client.get("/api/customers?limit=0")
         self.assertEqual(resp_bad_limit.status_code, 400)
-        self.assertEqual(resp_bad_limit.get_json()["error_code"], "BUSINESS_VALIDATION_ERROR")
+        self.assertEqual(resp_bad_limit.get_json()["error_code"], "VALIDATION_ERROR")
+
+    def test_all_customers_rejects_invalid_risk_range_params(self):
+        resp_non_num = self.client.get("/api/customers?min_risk=abc")
+        self.assertEqual(resp_non_num.status_code, 400)
+        self.assertEqual(resp_non_num.get_json()["error_code"], "VALIDATION_ERROR")
+
+        resp_inverted = self.client.get("/api/customers?min_risk=0.8&max_risk=0.3")
+        self.assertEqual(resp_inverted.status_code, 400)
+        self.assertEqual(resp_inverted.get_json()["error_code"], "VALIDATION_ERROR")
+
+        resp_out_of_bounds = self.client.get("/api/customers?max_risk=1.5")
+        self.assertEqual(resp_out_of_bounds.status_code, 400)
+        self.assertEqual(resp_out_of_bounds.get_json()["error_code"], "VALIDATION_ERROR")
+
+    def test_all_customers_returns_multiple_errors_at_once(self):
+        resp = self.client.get("/api/customers?page=abc&limit=0&min_risk=2.0")
+        self.assertEqual(resp.status_code, 400)
+        body = resp.get_json()
+        self.assertEqual(body["error_code"], "VALIDATION_ERROR")
+        self.assertEqual(len(body["errors"]), 3)
+        error_fields = {item["field"] for item in body["errors"]}
+        self.assertEqual(error_fields, {"page", "limit", "min_risk"})
 
     def test_lookup_rejects_invalid_tc_and_dual_params(self):
         resp_invalid = self.client.get("/api/customers/lookup?tc_no=123")

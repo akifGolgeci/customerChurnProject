@@ -135,9 +135,38 @@ class CustomerUpdateRequestDTO(BaseModel):
         if not self.model_fields_set:
             raise ValueError("Güncelleme için en az bir alan (balance, credit_score, is_active_member vb.) gönderilmelidir.")
 
-        for field_name in self.model_fields_set:
-            if getattr(self, field_name) is None:
-                raise ValueError(f"'{field_name}' alanı 'null' olarak gönderilemez; geçerli bir değer girmelisiniz.")
+        null_fields = [
+            field_name for field_name in self.model_fields_set
+            if getattr(self, field_name) is None
+        ]
+        if null_fields:
+            joined = ", ".join(f"'{f}'" for f in sorted(null_fields))
+            raise ValueError(f"{joined} alanları 'null' olarak gönderilemez; geçerli değerler girmelisiniz.")
+        return self
+
+
+class RiskyCustomersQueryDTO(BaseModel):
+    """GET /api/customers/risky -> Query parametrelerini toplu doğrulayan DTO."""
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(default=1, ge=1, description="Sayfa numarası (en az 1)")
+    limit: int = Field(default=50, ge=1, le=100, description="Sayfa başına kayıt sayısı (1 - 100)")
+
+
+class CustomerListQueryDTO(BaseModel):
+    """GET /api/customers -> Sayfalama ve risk aralığı parametrelerini toplu doğrulayan DTO."""
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(default=1, ge=1, description="Sayfa numarası (en az 1)")
+    limit: int = Field(default=50, ge=1, le=100, description="Sayfa başına kayıt sayısı (1 - 100)")
+    min_risk: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Minimum risk (0.0 - 1.0)")
+    max_risk: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Maksimum risk (0.0 - 1.0)")
+
+    @model_validator(mode="after")
+    def validate_risk_bounds(self):
+        """min_risk değerinin max_risk değerini aşmamasını sağlar."""
+        if self.min_risk is not None and self.max_risk is not None and self.min_risk > self.max_risk:
+            raise ValueError("'min_risk' değeri 'max_risk' değerinden büyük olamaz.")
         return self
 
 

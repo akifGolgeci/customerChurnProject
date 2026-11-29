@@ -13,7 +13,9 @@ from flask import Blueprint, jsonify, request
 from src.cache.redis_client import RedisCacheClient
 from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
+    CustomerListQueryDTO,
     CustomerUpdateRequestDTO,
+    RiskyCustomersQueryDTO,
 )
 from src.dtos.prediction_dto import PredictSimulationRequestDTO
 from src.validations.validators import TC_NO_PATTERN
@@ -36,34 +38,16 @@ def _get_valid_json_body() -> dict:
     return data
 
 
-def _parse_int_query_param(param_name: str, default: int) -> int:
+def _extract_query_dict(*keys: str) -> dict:
     """
-    Query parametresini güvenli tam sayıya çevirir.
-    Flask'ın request.args.get(..., type=int) çağrısı '?page=abc' hatasını sessizce yutar;
-    bu yardımcı fonksiyon hatalı tipte açıkça HTTP 400 döndürür.
+    URL query parametrelerinden gönderilmiş (boş olmayan) alanları sözlük olarak toplar.
+    Böylece Pydantic Query DTO tüm hataları aynı anda yakalayıp toplu ValidationError fırlatabilir.
     """
-    raw = request.args.get(param_name)
-    if raw is None or raw.strip() == "":
-        return default
-    try:
-        return int(raw.strip())
-    except ValueError:
-        raise BusinessValidationError(
-            f"'{param_name}' parametresi geçerli bir tam sayı olmalıdır (Gönderilen: '{raw}')."
-        )
-
-
-def _parse_float_query_param(param_name: str, default: float) -> float:
-    """Query parametresini güvenli ondalık sayıya (float) çevirir, geçersizse HTTP 400 fırlatır."""
-    raw = request.args.get(param_name)
-    if raw is None or raw.strip() == "":
-        return default
-    try:
-        return float(raw.strip())
-    except ValueError:
-        raise BusinessValidationError(
-            f"'{param_name}' parametresi geçerli bir ondalık sayı olmalıdır (Gönderilen: '{raw}')."
-        )
+    return {
+        key: request.args.get(key).strip()
+        for key in keys
+        if request.args.get(key) is not None and request.args.get(key).strip() != ""
+    }
 
 
 def create_customer_blueprint(
@@ -136,22 +120,24 @@ def create_customer_blueprint(
     # 4. TOPLU RİSKLİ MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging - Varsayılan: 50 kayıt)
     @api_bp.route("/customers/risky", methods=["GET"])
     def get_risky_customers():
-        page = _parse_int_query_param("page", default=1)
-        limit = _parse_int_query_param("limit", default=50)
-        min_prob = _parse_float_query_param("min_prob", default=0.0)
-
+        query_dto = RiskyCustomersQueryDTO(**_extract_query_dict("page", "limit"))
         response_dto = customer_service.get_risky_customers(
-            page=page, limit=limit, min_prob=min_prob
+            page=query_dto.page, limit=query_dto.limit
         )
         return jsonify(response_dto.model_dump()), 200
 
-    # 4B. TÜM MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging - Varsayılan: 50 kayıt)
+    # 4B. TÜM MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging + Opsiyonel Risk Aralığı Filtresi)
     @api_bp.route("/customers", methods=["GET"])
     def get_all_customers():
-        page = _parse_int_query_param("page", default=1)
-        limit = _parse_int_query_param("limit", default=50)
-
-        response_dto = customer_service.get_all_customers(page=page, limit=limit)
+        query_dto = CustomerListQueryDTO(
+            **_extract_query_dict("page", "limit", "min_risk", "max_risk")
+        )
+        response_dto = customer_service.get_all_customers(
+            page=query_dto.page,
+            limit=query_dto.limit,
+            min_risk=query_dto.min_risk,
+            max_risk=query_dto.max_risk,
+        )
         return jsonify(response_dto.model_dump()), 200
 
     # 5. YENİ MÜŞTERİ EKLEME (3 Tabloya ACID Transaction + İlk ML Tahmini)

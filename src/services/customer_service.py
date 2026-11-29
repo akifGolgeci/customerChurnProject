@@ -287,19 +287,15 @@ class CustomerService:
         )
 
     def get_risky_customers(
-        self, page: int = 1, limit: int = 50, min_prob: float = 0.0
+        self, page: int = 1, limit: int = 50
     ) -> PaginatedRiskyCustomersResponseDTO:
         """Sayfalamalı (Paging) en riskli müşteriler listesini döndürür."""
         if page < 1:
             raise BusinessValidationError("Sayfa numarası (page) en az 1 olmalıdır.")
         if limit < 1 or limit > 100:
             raise BusinessValidationError("Sayfa başına kayıt sayısı (limit) 1 ile 100 arasında olmalıdır.")
-        if min_prob < 0.0 or min_prob > 1.0:
-            raise BusinessValidationError("Minimum risk olasılığı (min_prob) 0.0 ile 1.0 arasında olmalıdır.")
 
-        rows, total_count = self.repository.get_risky_customers_paginated(
-            page=page, limit=limit, min_prob=min_prob
-        )
+        rows, total_count = self.repository.get_risky_customers_paginated(page=page, limit=limit)
         total_pages = math.ceil(total_count / limit) if total_count > 0 else 1
 
         items = [
@@ -329,15 +325,27 @@ class CustomerService:
         )
 
     def get_all_customers(
-        self, page: int = 1, limit: int = 50
+        self,
+        page: int = 1,
+        limit: int = 50,
+        min_risk: Optional[float] = None,
+        max_risk: Optional[float] = None,
     ) -> PaginatedCustomersResponseDTO:
-        """Sayfalamalı (Paging) tüm müşteriler listesini döndürür."""
+        """Sayfalamalı (Paging) ve opsiyonel risk aralığı filtreli tüm müşteriler listesini döndürür."""
         if page < 1:
             raise BusinessValidationError("Sayfa numarası (page) en az 1 olmalıdır.")
         if limit < 1 or limit > 100:
             raise BusinessValidationError("Sayfa başına kayıt sayısı (limit) 1 ile 100 arasında olmalıdır.")
+        if min_risk is not None and (min_risk < 0.0 or min_risk > 1.0):
+            raise BusinessValidationError("Minimum risk olasılığı (min_risk) 0.0 ile 1.0 arasında olmalıdır.")
+        if max_risk is not None and (max_risk < 0.0 or max_risk > 1.0):
+            raise BusinessValidationError("Maksimum risk olasılığı (max_risk) 0.0 ile 1.0 arasında olmalıdır.")
+        if min_risk is not None and max_risk is not None and min_risk > max_risk:
+            raise BusinessValidationError("'min_risk' değeri 'max_risk' değerinden büyük olamaz.")
 
-        rows, total_count = self.repository.get_all_customers_paginated(page=page, limit=limit)
+        rows, total_count = self.repository.get_all_customers_paginated(
+            page=page, limit=limit, min_risk=min_risk, max_risk=max_risk
+        )
         total_pages = math.ceil(total_count / limit) if total_count > 0 else 1
 
         items = []

@@ -38,6 +38,7 @@ from src.dtos.customer_dto import (
     CustomerUpdateResponseDTO,
     PaginatedCustomersResponseDTO,
 )
+from src.dtos.error_dto import ErrorResponseDTO
 from src.dtos.prediction_dto import (
     PaginatedRiskyCustomersResponseDTO,
     PredictSimulationRequestDTO,
@@ -72,6 +73,7 @@ def build_openapi_spec() -> Dict:
         PredictSimulationResponseDTO,
         PredictionHistoryResponseDTO,
         PaginatedRiskyCustomersResponseDTO,
+        ErrorResponseDTO,
     ]
 
     return {
@@ -140,7 +142,6 @@ def build_openapi_spec() -> Dict:
                     "parameters": [
                         {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
-                        {"name": "min_prob", "in": "query", "schema": {"type": "number", "default": 0.0}},
                     ],
                     "responses": {
                         "200": {
@@ -153,16 +154,19 @@ def build_openapi_spec() -> Dict:
             "/api/customers": {
                 "get": {
                     "tags": ["Müşteri İşlemleri"],
-                    "summary": "Tüm Müşterileri Sayfalamalı (Paging) Listele (Varsayılan: 50 kayıt)",
+                    "summary": "Tüm Müşterileri Sayfalamalı ve Opsiyonel Risk Aralığıyla Listele (Varsayılan: 50 kayıt)",
                     "parameters": [
                         {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                        {"name": "min_risk", "in": "query", "required": False, "schema": {"type": "number"}, "description": "Opsiyonel minimum risk olasılığı (0.0 - 1.0)"},
+                        {"name": "max_risk", "in": "query", "required": False, "schema": {"type": "number"}, "description": "Opsiyonel maksimum risk olasılığı (0.0 - 1.0)"},
                     ],
                     "responses": {
                         "200": {
                             "description": "Sayfalanmış tüm müşteriler listesi",
                             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PaginatedCustomersResponseDTO"}}},
-                        }
+                        },
+                        "400": {"description": "Geçersiz sayfa veya risk aralığı parametresi"},
                     },
                 },
                 "post": {
