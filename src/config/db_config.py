@@ -16,20 +16,6 @@ DB_CONFIG = {
     "database": os.getenv("DB_NAME", "churn_db")        # Kullanılacak veritabanı adı
 }
 
-# Redis Önbellek (Cache) Ayarları
-REDIS_CONFIG = {
-    "host": os.getenv("REDIS_HOST", "localhost"),               # Redis sunucu adresi
-    "port": int(os.getenv("REDIS_PORT", "6379")),               # Redis varsayılan portu (6379)
-    "ttl_seconds": int(os.getenv("CACHE_TTL_SECONDS", "300"))   # Önbellekteki verinin yaşam süresi (300 sn = 5 dk sonra silinir)
-}
-
-# Flask REST API Ayarları
-API_CONFIG = {
-    "host": os.getenv("API_HOST", "0.0.0.0"),           # 0.0.0.0: Docker içinde dış dünyadan/tarayıcıdan gelen istekleri kabul eder
-    "port": int(os.getenv("API_PORT", "5000")),           # Flask sunucusunun dinleyeceği port
-    "log_level": os.getenv("LOG_LEVEL", "INFO")         # Log detay seviyesi (INFO, WARNING, ERROR)
-}
-
 def get_connection_string():
     """SQLAlchemy'nin PostgreSQL'e bağlanabilmesi için standart URI (bağlantı cümlesi) üretir."""
     # 'postgresql+psycopg2://' diyerek sürücü olarak kurduğumuz psycopg2 kütüphanesini kullanmasını belirtiyoruz.

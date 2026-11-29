@@ -10,17 +10,17 @@ döndürmektir. İçinde asla SQL sorgusu veya iş mantığı bulunmaz.
 """
 
 from flask import Blueprint, jsonify, request
-from cache.redis_client import RedisCacheClient
-from dtos.customer_dto import (
+from src.cache.redis_client import RedisCacheClient
+from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
     CustomerUpdateRequestDTO,
-    PredictSimulationRequestDTO,
-    TC_NO_PATTERN,
 )
-from exceptions import BusinessValidationError
-from repositories.customer_repository import CustomerRepository
-from services.churn_service import ChurnService
-from services.customer_service import CustomerService
+from src.dtos.prediction_dto import PredictSimulationRequestDTO
+from src.validations.validators import TC_NO_PATTERN
+from src.exceptions.exceptions import BusinessValidationError
+from src.repositories.customer_repository import CustomerRepository
+from src.services.churn_service import ChurnService
+from src.services.customer_service import CustomerService
 
 
 def _get_valid_json_body() -> dict:
@@ -143,6 +143,15 @@ def create_customer_blueprint(
         response_dto = customer_service.get_risky_customers(
             page=page, limit=limit, min_prob=min_prob
         )
+        return jsonify(response_dto.model_dump()), 200
+
+    # 4B. TÜM MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging - Varsayılan: 50 kayıt)
+    @api_bp.route("/customers", methods=["GET"])
+    def get_all_customers():
+        page = _parse_int_query_param("page", default=1)
+        limit = _parse_int_query_param("limit", default=50)
+
+        response_dto = customer_service.get_all_customers(page=page, limit=limit)
         return jsonify(response_dto.model_dump()), 200
 
     # 5. YENİ MÜŞTERİ EKLEME (3 Tabloya ACID Transaction + İlk ML Tahmini)

@@ -12,18 +12,18 @@ from pathlib import Path
 from typing import Dict, List
 import joblib
 import pandas as pd
-from dtos.customer_dto import (
+from src.dtos.prediction_dto import (
     PredictSimulationRequestDTO,
     PredictSimulationResponseDTO,
     RiskFactorDTO,
 )
-from exceptions import ModelNotLoadedError
-from features import apply_feature_engineering
-from logger import get_logger
+from src.exceptions.exceptions import ModelNotLoadedError
+from src.ml.features import apply_feature_engineering
+from src.config.logger import get_logger
 
 logger = get_logger(__name__)
 
-MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
 MODEL_VERSION = "XGBoost_Advanced_F1_Maximized_v4.0"
 
 

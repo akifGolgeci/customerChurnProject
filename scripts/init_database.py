@@ -84,11 +84,15 @@ Bu betik:
 
 import calendar
 from datetime import date
+from pathlib import Path
 import random
+import sys
 import numpy as np
 import pandas as pd
 from sqlalchemy import create_engine, text
-from db_config import get_connection_string
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config.db_config import get_connection_string
 
 # Türkçe İsim ve Soyisim Havuzları (Cinsiyete Göre Eşleşecek)
 MALE_NAMES = [

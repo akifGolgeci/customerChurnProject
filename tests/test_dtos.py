@@ -13,12 +13,12 @@ import unittest
 from pydantic import ValidationError
 
 from app import create_app
-from dtos.customer_dto import (
+from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
     CustomerUpdateRequestDTO,
-    PredictSimulationRequestDTO,
 )
-from services.churn_service import ChurnService
+from src.dtos.prediction_dto import PredictSimulationRequestDTO
+from src.services.churn_service import ChurnService
 
 
 class TestDTOValidations(unittest.TestCase):
@@ -134,6 +134,15 @@ class TestControllerAndChurnService(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         body = resp.get_json()
         self.assertEqual(body["error_code"], "BUSINESS_VALIDATION_ERROR")
+
+    def test_all_customers_rejects_invalid_pagination_params(self):
+        resp_bad_page = self.client.get("/api/customers?page=abc")
+        self.assertEqual(resp_bad_page.status_code, 400)
+        self.assertEqual(resp_bad_page.get_json()["error_code"], "BUSINESS_VALIDATION_ERROR")
+
+        resp_bad_limit = self.client.get("/api/customers?limit=0")
+        self.assertEqual(resp_bad_limit.status_code, 400)
+        self.assertEqual(resp_bad_limit.get_json()["error_code"], "BUSINESS_VALIDATION_ERROR")
 
     def test_lookup_rejects_invalid_tc_and_dual_params(self):
         resp_invalid = self.client.get("/api/customers/lookup?tc_no=123")

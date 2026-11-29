@@ -12,8 +12,8 @@ SQL sorguları çalıştırmaktır.
 from typing import Dict, List, Optional, Tuple
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from exceptions import DatabaseOperationError, DuplicateTcNoError
-from logger import get_logger
+from src.exceptions.exceptions import DatabaseOperationError, DuplicateTcNoError
+from src.config.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -173,6 +173,57 @@ class CustomerRepository:
                 return [dict(r) for r in rows], int(total_count)
         except SQLAlchemyError as exc:
             logger.error(f"Sayfalamalı riskli müşteri listesi hatası: {exc}")
+            raise DatabaseOperationError()
+
+    def get_all_customers_paginated(
+        self, page: int = 1, limit: int = 50
+    ) -> Tuple[List[Dict], int]:
+        """
+        Tüm müşterileri ve varsa en son tarihli churn tahminlerini sayfalamalı (Paging) döndürür.
+        """
+        offset = (page - 1) * limit
+
+        count_query = text("SELECT COUNT(*) FROM customers;")
+
+        data_query = text("""
+            WITH latest_predictions AS (
+                SELECT DISTINCT ON (customer_id)
+                    customer_id,
+                    predicted_churn,
+                    churn_probability,
+                    prediction_date
+                FROM churn_predictions
+                ORDER BY customer_id, prediction_date DESC, prediction_id DESC
+            )
+            SELECT
+                c.customer_id,
+                c.tc_no,
+                c.first_name || ' ' || c.last_name AS full_name,
+                c.gender,
+                c.city,
+                EXTRACT(YEAR FROM AGE(CURRENT_DATE, c.date_of_birth))::INT AS age,
+                a.balance::FLOAT AS balance,
+                a.credit_score,
+                a.num_of_products,
+                a.is_active_member,
+                p.predicted_churn,
+                p.churn_probability::FLOAT AS churn_probability,
+                p.prediction_date::TEXT AS prediction_date
+            FROM customers c
+            JOIN customer_accounts a ON c.customer_id = a.customer_id
+            LEFT JOIN latest_predictions p ON c.customer_id = p.customer_id
+            ORDER BY c.customer_id ASC
+            LIMIT :limit OFFSET :offset;
+        """)
+
+        params = {"limit": limit, "offset": offset}
+        try:
+            with self.engine.connect() as conn:
+                total_count = conn.execute(count_query).scalar() or 0
+                rows = conn.execute(data_query, params).mappings().all()
+                return [dict(r) for r in rows], int(total_count)
+        except SQLAlchemyError as exc:
+            logger.error(f"Sayfalamalı tüm müşteriler listesi hatası: {exc}")
             raise DatabaseOperationError()
 
     def create_customer_with_prediction(

@@ -10,91 +10,25 @@ Spring Boot'taki @SpringBootApplication + @ControllerAdvice yapısının karşı
 ==============================================================================
 """
 
-from datetime import datetime, timezone
 from flask import Flask, jsonify
 from flask_cors import CORS
 from flask_swagger_ui import get_swaggerui_blueprint
-from pydantic import ValidationError
 
-from cache.redis_client import RedisCacheClient
-from controllers.customer_controller import create_customer_blueprint
-from db_config import API_CONFIG, get_db_engine
-from exceptions import AppBaseException
-from logger import get_logger
-from repositories.customer_repository import CustomerRepository
-from services.churn_service import ChurnService
-from services.customer_service import CustomerService
-from swagger_spec import build_openapi_spec
+from src.cache.redis_client import RedisCacheClient
+from src.controllers.customer_controller import create_customer_blueprint
+from src.config.api_config import API_CONFIG
+from src.config.db_config import get_db_engine
+from src.config.logger import get_logger
+from src.config.swagger_spec import build_openapi_spec
+from src.exceptions.error_handlers import register_global_error_handlers
+from src.repositories.customer_repository import CustomerRepository
+from src.services.churn_service import ChurnService
+from src.services.customer_service import CustomerService
 
 logger = get_logger(__name__)
 
 SWAGGER_URL = "/apidocs"
 OPENAPI_SPEC_URL = "/api/openapi.json"
-
-
-def _register_global_error_handlers(app: Flask) -> None:
-    """
-    Java Spring Boot'taki @ControllerAdvice karşılığıdır.
-    Controller ve Service katmanlarından fırlatılan tüm hataları tek merkezden yakalar.
-    """
-
-    @app.errorhandler(AppBaseException)
-    def handle_app_exception(error: AppBaseException):
-        logger.warning(f"[{error.error_code}] HTTP {error.status_code} - {error.message}")
-        return jsonify({
-            "status_code": error.status_code,
-            "error_code": error.error_code,
-            "message": error.message,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }), error.status_code
-
-    @app.errorhandler(ValidationError)
-    def handle_pydantic_validation_error(error: ValidationError):
-        """DTO validasyon hatalarını temiz, okunabilir alan bazlı listeye çevirip HTTP 400 döner."""
-        details = []
-        for err in error.errors():
-            field_path = ".".join(str(loc) for loc in err.get("loc", [])) or "body"
-            details.append({
-                "field": field_path,
-                "message": err.get("msg", "Geçersiz değer"),
-            })
-        logger.warning(f"DTO Doğrulama Hatası: {details}")
-        return jsonify({
-            "status_code": 400,
-            "error_code": "VALIDATION_ERROR",
-            "message": "Gönderilen veriler doğrulama kurallarından geçemedi.",
-            "errors": details,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }), 400
-
-    @app.errorhandler(404)
-    def handle_not_found(error):
-        return jsonify({
-            "status_code": 404,
-            "error_code": "ENDPOINT_NOT_FOUND",
-            "message": "İstenen API adresi bulunamadı. Dokümantasyon için /apidocs adresini kullanın.",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }), 404
-
-    @app.errorhandler(405)
-    def handle_method_not_allowed(error):
-        return jsonify({
-            "status_code": 405,
-            "error_code": "METHOD_NOT_ALLOWED",
-            "message": "Bu endpoint için kullanılan HTTP metodu desteklenmiyor.",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }), 405
-
-    @app.errorhandler(Exception)
-    def handle_unexpected_exception(error: Exception):
-        """Beklenmeyen sistem hatalarında iç detayları gizler, sunucu loguna yazar."""
-        logger.exception(f"Beklenmeyen sistem hatası: {error}")
-        return jsonify({
-            "status_code": 500,
-            "error_code": "INTERNAL_SERVER_ERROR",
-            "message": "Sunucu tarafında beklenmeyen bir hata oluştu.",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }), 500
 
 
 def create_app() -> Flask:
@@ -154,7 +88,7 @@ def create_app() -> Flask:
         }), 200
 
     # 5. Global Hata Yakalayıcıları Kaydet
-    _register_global_error_handlers(app)
+    register_global_error_handlers(app)
 
     logger.info("Flask REST API ve Swagger UI (/apidocs) başarıyla hazırlandı.")
     return app

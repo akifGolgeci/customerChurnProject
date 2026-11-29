@@ -14,24 +14,28 @@ Controller ile Repository arasında köprü kurar:
 from datetime import date
 import math
 from typing import Dict, Optional
-from cache.redis_client import RedisCacheClient
-from dtos.customer_dto import (
+from src.cache.redis_client import RedisCacheClient
+from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
     CustomerCreateResponseDTO,
     CustomerDeleteResponseDTO,
+    CustomerListItemDTO,
     CustomerResponseDTO,
     CustomerUpdateRequestDTO,
     CustomerUpdateResponseDTO,
+    PaginatedCustomersResponseDTO,
+)
+from src.dtos.prediction_dto import (
     PaginatedRiskyCustomersResponseDTO,
     PredictionHistoryItemDTO,
     PredictionHistoryResponseDTO,
     PredictionSummaryDTO,
     RiskyCustomerItemDTO,
 )
-from exceptions import BusinessValidationError, CustomerNotFoundError
-from logger import get_logger
-from repositories.customer_repository import CustomerRepository
-from services.churn_service import ChurnService
+from src.exceptions.exceptions import BusinessValidationError, CustomerNotFoundError
+from src.config.logger import get_logger
+from src.repositories.customer_repository import CustomerRepository
+from src.services.churn_service import ChurnService
 
 logger = get_logger(__name__)
 
@@ -317,6 +321,51 @@ class CustomerService:
         ]
 
         return PaginatedRiskyCustomersResponseDTO(
+            page=page,
+            limit=limit,
+            total_count=total_count,
+            total_pages=total_pages,
+            items=items,
+        )
+
+    def get_all_customers(
+        self, page: int = 1, limit: int = 50
+    ) -> PaginatedCustomersResponseDTO:
+        """Sayfalamalı (Paging) tüm müşteriler listesini döndürür."""
+        if page < 1:
+            raise BusinessValidationError("Sayfa numarası (page) en az 1 olmalıdır.")
+        if limit < 1 or limit > 100:
+            raise BusinessValidationError("Sayfa başına kayıt sayısı (limit) 1 ile 100 arasında olmalıdır.")
+
+        rows, total_count = self.repository.get_all_customers_paginated(page=page, limit=limit)
+        total_pages = math.ceil(total_count / limit) if total_count > 0 else 1
+
+        items = []
+        for r in rows:
+            raw_prob = r.get("churn_probability")
+            prob = round(float(raw_prob), 4) if raw_prob is not None else None
+            risk_pct = round(float(raw_prob) * 100, 2) if raw_prob is not None else None
+
+            items.append(
+                CustomerListItemDTO(
+                    customer_id=int(r["customer_id"]),
+                    tc_no=str(r["tc_no"]),
+                    full_name=str(r["full_name"]),
+                    gender=str(r["gender"]),
+                    city=str(r["city"]),
+                    age=int(r["age"]),
+                    balance=float(r["balance"]),
+                    credit_score=int(r["credit_score"]),
+                    num_of_products=int(r["num_of_products"]),
+                    is_active_member=bool(r["is_active_member"]),
+                    predicted_churn=bool(r["predicted_churn"]) if r.get("predicted_churn") is not None else None,
+                    churn_probability=prob,
+                    risk_percentage=risk_pct,
+                    prediction_date=str(r["prediction_date"]) if r.get("prediction_date") is not None else None,
+                )
+            )
+
+        return PaginatedCustomersResponseDTO(
             page=page,
             limit=limit,
             total_count=total_count,

@@ -13,8 +13,8 @@ Bu script şu adımları yürütür:
 9. Eğitilen en iyi modeli ve eşik değerini diske kaydeder, tahminleri veritabanına yazar.
 """
 
-import os
 from pathlib import Path
+import sys
 import joblib                                     # Eğitilmiş modeli ve değişkenleri diske kaydetmek/yüklemek için
 import numpy as np                                # Matematiksel ve matris işlemleri için
 import pandas as pd                               # Tablosal veri analizi ve manipülasyonu için
@@ -39,12 +39,14 @@ from sklearn.metrics import (
     precision_recall_curve                        # Farklı olasılık eşiklerine göre Precision ve Recall değerleri eğrisi
 )
 from xgboost import XGBClassifier                 # Güçlü, ağaç tabanlı Gradient Boosting algoritması
-from db_config import get_connection_string       # Veritabanı bağlantı adresini getiren harici fonksiyon
-from features import apply_feature_engineering    # Eğitim ve API'nin aynı hesaplamayı yapması için ortak modül
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config.db_config import get_connection_string       # Veritabanı bağlantı adresini getiren harici fonksiyon
+from src.ml.features import apply_feature_engineering    # Eğitim ve API'nin aynı hesaplamayı yapması için ortak modül
 
 # Model versiyonu ve kaydedileceği klasör yolu
 MODEL_VERSION = "XGBoost_Advanced_F1_Maximized_v4.0"
-MODELS_DIR = Path(__file__).resolve().parent / "models"
+MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
 
 def fetch_data_from_database(engine):

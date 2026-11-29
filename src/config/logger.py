@@ -1,6 +1,6 @@
 import logging                          # Python'ın yerleşik standart loglama kütüphanesi (Docker logları için print yerine kullanılır)
 import sys                              # Logları standart çıkış kanalına (stdout/konsol) yönlendirmek için
-from db_config import API_CONFIG        # .env'den gelen LOG_LEVEL ayarını okumak için
+from src.config.api_config import API_CONFIG        # .env'den gelen LOG_LEVEL ayarını okumak için
 
 def get_logger(name: str) -> logging.Logger:
     """

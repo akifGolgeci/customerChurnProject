@@ -4,7 +4,7 @@ MERKEZİ ÖZEL HATA SINIFLARI (exceptions.py)
 ==============================================================================
 Java Spring Boot'taki @ControllerAdvice mantığının Python altyapısıdır.
 Repository veya Service katmanlarında her seferinde HTTP 404/409/500 döndürmek yerine
-sadece ilgili anlamlı hatayı fırlatırız (raise). app.py içindeki Global Error Handler
+sadece ilgili anlamlı hatayı fırlatırız (raise). exception/error_handlers.py içindeki Global Error Handler
 bu hataları yakalayıp istemciye tek tip standart JSON formatında cevap döner.
 ==============================================================================
 """

@@ -16,8 +16,8 @@ devam etmesini (Graceful Degradation) sağlar.
 import json
 from typing import Any, Optional
 import redis
-from db_config import REDIS_CONFIG
-from logger import get_logger
+from src.config.redis_config import REDIS_CONFIG
+from src.config.logger import get_logger
 
 logger = get_logger(__name__)
 

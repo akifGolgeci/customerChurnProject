@@ -1,22 +1,44 @@
 """
 ==============================================================================
-OPENAPI 3.0 / SWAGGER ŞEMA ÜRETİCİSİ (swagger_spec.py)
+OPENAPI 3.1 / SWAGGER ŞEMA ÜRETİCİSİ (src/config/swagger_spec.py)
 ==============================================================================
-Python 3.14 ile uyumsuz olan eski flasgger kütüphanesi yerine, doğrudan
-Pydantic DTO sınıflarımızdan (.model_json_schema) beslenen modern bir OpenAPI 3.0
-dokümantasyonu üretir. /apidocs adresindeki Swagger UI bu şemayı okur.
+swagger_spec.py Nedir, Neden Var ve İçinde Ne Var?
+
+1. Neden Var?
+   Python 3.14 ile uyumsuz olan eski flasgger kütüphanesi yerine, doğrudan
+   Pydantic DTO sınıflarımızdan (.model_json_schema) beslenen modern bir
+   OpenAPI 3.1.0 dokümantasyonu üretmek için yazılmıştır.
+
+2. Ne İşimize Yarar?
+   - app.py bu şemayı /api/openapi.json adresinde yayınlar ve /apidocs
+     üzerindeki interaktif Swagger UI arayüzünü besler.
+   - Postman'e gerek kalmadan tarayıcıdan tüm endpoint'leri görüp, örnek
+     JSON'larla canlı istek atabilmemizi sağlar.
+   - Tek kaynak prensibiyle çalışır: DTO'ya yeni bir alan eklendiğinde
+     dokümantasyon şeması da otomatik güncellenir.
+
+3. İçeriği:
+   - _extract_pydantic_schemas(models): dto_models listesindeki her Pydantic
+     DTO üzerinde .model_json_schema() çağırır, iç içe alt modelleri ($defs)
+     ayırır ve OpenAPI components.schemas bölümüne yerleştirir.
+   - build_openapi_spec(): OpenAPI 3.1.0 üst bilgisini (info), şemaları
+     (components.schemas) ve tüm API uç noktalarının (paths) parametrelerini,
+     örnek gövdelerini (example) ve beklenen HTTP durum kodlarını döndürür.
 ==============================================================================
 """
 
 from typing import Dict, Type
 from pydantic import BaseModel
-from dtos.customer_dto import (
+from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
     CustomerCreateResponseDTO,
     CustomerDeleteResponseDTO,
     CustomerResponseDTO,
     CustomerUpdateRequestDTO,
     CustomerUpdateResponseDTO,
+    PaginatedCustomersResponseDTO,
+)
+from src.dtos.prediction_dto import (
     PaginatedRiskyCustomersResponseDTO,
     PredictSimulationRequestDTO,
     PredictSimulationResponseDTO,
@@ -45,6 +67,7 @@ def build_openapi_spec() -> Dict:
         CustomerUpdateResponseDTO,
         CustomerDeleteResponseDTO,
         CustomerResponseDTO,
+        PaginatedCustomersResponseDTO,
         PredictSimulationRequestDTO,
         PredictSimulationResponseDTO,
         PredictionHistoryResponseDTO,
@@ -128,6 +151,20 @@ def build_openapi_spec() -> Dict:
                 }
             },
             "/api/customers": {
+                "get": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Tüm Müşterileri Sayfalamalı (Paging) Listele (Varsayılan: 50 kayıt)",
+                    "parameters": [
+                        {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Sayfalanmış tüm müşteriler listesi",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PaginatedCustomersResponseDTO"}}},
+                        }
+                    },
+                },
                 "post": {
                     "tags": ["Müşteri İşlemleri"],
                     "summary": "Yeni Müşteri Ekle + İlk Churn Tahminini Veritabanına Kaydet",

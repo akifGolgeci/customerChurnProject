@@ -1,93 +1,25 @@
 """
 ==============================================================================
-VERİ TRANSFER NESNELERİ - DTO KATMANI (dtos/customer_dto.py)
+MÜŞTERİ CRUD DTO SINIFLARI (dtos/customer_dto.py)
 ==============================================================================
 Java Spring Boot'taki Request/Response DTO + @Valid yapısının Python (Pydantic v2)
-karşılığıdır. İstemciden (Postman / Frontend) gelen her veriyi daha servis katmanına
-inmeden tip, format ve iş kuralı açısından denetler. Hatalıysa ValidationError fırlatır.
+karşılığıdır. Müşteri oluşturma, güncelleme, silme ve tekil sorgulama şemalarını içerir.
 ==============================================================================
 """
 
-from datetime import date, datetime
-from decimal import Decimal, ROUND_DOWN
-import re
+from datetime import date
 from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-# Türkçe harfler ve sadece normal boşluk içeren isim/şehir doğrulama deseni (\n ve \t engellenir)
-TURKISH_ALPHA_PATTERN = re.compile(r"^[a-zA-ZçğıöşüÇĞİÖŞÜ ]+$")
-# 11 haneli, 0 ile başlamayan ve sadece ASCII 0-9 rakamlarından oluşan T.C. No deseni
-TC_NO_PATTERN = re.compile(r"^[1-9][0-9]{10}$")
-
-# Modelin eğitildiği ana şehirler için büyük/küçük harf duyarsız normalizasyon sözlüğü
-KNOWN_CITIES_MAP = {
-    "istanbul": "İstanbul",
-    "ankara": "Ankara",
-    "izmir": "İzmir",
-}
-
-
-# ==============================================================================
-# ORTAK DOĞRULAMA YARDIMCI FONKSİYONLARI (Kod tekrarını önler)
-# ==============================================================================
-
-def normalize_and_validate_city(value: str) -> str:
-    """Şehir bilgisinin sadece harflerden oluştuğunu doğrular ve bilinen şehirleri standartlaştırır."""
-    # Önce regex ile \n ve \t engellenir, sonra ortadaki çoklu boşluklar tek boşluğa indirilir
-    stripped = value.strip()
-    if not TURKISH_ALPHA_PATTERN.match(stripped):
-        raise ValueError("Şehir adı sadece harflerden ve tek boşluktan oluşmalıdır.")
-    cleaned = " ".join(stripped.split())
-    if len(cleaned) < 2 or len(cleaned) > 50:
-        raise ValueError("Şehir adı 2-50 karakter arasında olmalıdır.")
-
-    # Türkçe 'İ/I' dönüşüm hatalarını ve Unicode birleştirme noktasını (\u0307) temizliyoruz
-    lower_key = cleaned.replace("İ", "i").replace("I", "ı").lower().replace("\u0307", "")
-    if lower_key in KNOWN_CITIES_MAP:
-        return KNOWN_CITIES_MAP[lower_key]
-    # Yeni şehirler (Bursa, Antalya vb.) için baş harfi büyütülmüş temiz halini döndürür
-    return cleaned.title()
-
-
-def validate_person_name(value: str, field_name: str) -> str:
-    """Ad ve Soyad alanlarının rakam, \n, \t veya sadece boşluk içermediğini doğrular."""
-    stripped = value.strip()
-    if not TURKISH_ALPHA_PATTERN.match(stripped):
-        raise ValueError(f"{field_name} sadece harflerden oluşmalı, rakam veya özel karakter içermemelidir.")
-    cleaned = " ".join(stripped.split())
-    if len(cleaned) < 2 or len(cleaned) > 50:
-        raise ValueError(f"{field_name} en az 2, en fazla 50 karakter olmalıdır.")
-    return cleaned.title()
-
-
-def parse_turkish_or_iso_date(value: Any) -> date:
-    """
-    Doğum tarihini Gün-Ay-Yıl (GG-AA-YYYY, GG.AA.YYYY, GG/AA/YYYY) veya
-    ISO (YYYY-AA-GG) formatlarından okuyup Python date nesnesine çevirir.
-    """
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
-        cleaned = value.strip()
-        for fmt in ("%d-%m-%Y", "%d.%m.%Y", "%d/%m/%Y", "%Y-%m-%d"):
-            try:
-                return datetime.strptime(cleaned, fmt).date()
-            except ValueError:
-                continue
-    raise ValueError("Doğum tarihi 'GG-AA-YYYY' (örn: 20-05-1995) veya 'GG.AA.YYYY' formatında olmalıdır.")
-
-
-def truncate_financial_amount(value: float) -> float:
-    """
-    Para değerlerini yuvarlama (round) yapmadan virgülden sonra 2 basamağa keser (truncation).
-    IEEE-754 kayan nokta hatalarını (örn: 19.99 * 100 = 1998.9999) önlemek için Decimal kullanır.
-    """
-    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_DOWN))
-
-
-def strip_literal_input(value: Any) -> Any:
-    """Pydantic Literal alanlarında str_strip_whitespace öncesi kenar boşluklarını temizler."""
-    return value.strip() if isinstance(value, str) else value
+from src.dtos.prediction_dto import PredictionSummaryDTO
+from src.validations.validators import (
+    TC_NO_PATTERN,
+    normalize_and_validate_city,
+    parse_turkish_or_iso_date,
+    strip_literal_input,
+    truncate_financial_amount,
+    validate_person_name,
+)
 
 
 # ==============================================================================
@@ -209,44 +141,9 @@ class CustomerUpdateRequestDTO(BaseModel):
         return self
 
 
-class PredictSimulationRequestDTO(BaseModel):
-    """POST /api/predict -> Veritabanına kaydetmeden anlık churn simülasyonu (What-If) şeması."""
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-
-    gender: Literal["Male", "Female"] = Field(..., description="Cinsiyet ('Male' veya 'Female')")
-    city: str = Field(..., description="Şehir (Örn: İstanbul, Ankara, İzmir, Bursa)")
-    age: int = Field(..., ge=18, le=100, description="Müşteri Yaşı (18 - 100)")
-    credit_score: int = Field(..., ge=300, le=850, description="Kredi Skoru (300 - 850)")
-    balance: float = Field(..., ge=0.0, description="Hesap Bakiyesi")
-    tenure: int = Field(..., ge=0, le=50, description="Çalışma Yılı (0 - 50)")
-    num_of_products: int = Field(..., ge=1, le=10, description="Ürün Sayısı (1 - 10)")
-    is_active_member: bool = Field(..., description="Aktif Hesap Kullanıcısı mı?")
-    estimated_salary: float = Field(..., ge=0.0, description="Tahmini Yıllık Maaş")
-
-    @field_validator("gender", mode="before")
-    @classmethod
-    def clean_sim_gender(cls, value: Any) -> Any:
-        return strip_literal_input(value)
-
-    @field_validator("city")
-    @classmethod
-    def validate_sim_city(cls, value: str) -> str:
-        return normalize_and_validate_city(value)
-
-
 # ==============================================================================
 # 2. RESPONSE (ÇIKTI) DTO SINIFLARI
 # ==============================================================================
-
-class PredictionSummaryDTO(BaseModel):
-    """Tahmin sonucunun standartlaştırılmış özet yapısı."""
-    predicted_churn: bool                   # True = Terk Riski Var, False = Güvenli
-    churn_probability: float           # 0.0000 - 1.0000 arası ham olasılık
-    risk_percentage: float             # 0.0 - 100.0 arası yüzdelik gösterim
-    risk_level: str                         # "Düşük Risk", "Orta Risk" veya "Yüksek Risk"
-    model_version: str                      # Tahmini üreten modelin versiyonu
-    prediction_date: Optional[str] = None   # Tahminin üretildiği tarih/saat
-
 
 class CustomerResponseDTO(BaseModel):
     """Tekil müşteri sorgulama cevabı (Müşteri + Hesap + En Son Tahmin + Cache Kaynağı)."""
@@ -289,64 +186,28 @@ class CustomerDeleteResponseDTO(BaseModel):
     tc_no: str
 
 
-class RiskFactorDTO(BaseModel):
-    """Simülasyon ekranında grafik çizdirmek için her bir risk faktörünün durumu."""
-    factor: str                             # Faktör adı (Örn: "Ürün Sayısı", "Aktiflik Durumu")
-    value: str                              # Müşterinin değeri (Örn: "3 Ürün", "Pasif")
-    impact_score: float                # Modeldeki önem ağırlığı (%)
-    status: str                             # "Risk Artırıcı" veya "Güvenli"
-
-
-class PredictSimulationResponseDTO(BaseModel):
-    """POST /api/predict -> Canlı simülasyon ve grafik görselleştirme cevabı."""
-    predicted_churn: bool
-    churn_probability: float
-    risk_percentage: float
-    threshold_used: float                   # Modelin karar sınırı (0.5816 -> %58.16)
-    risk_level: str                         # "Düşük Risk", "Orta Risk" veya "Yüksek Risk"
-    recommendation: str                     # Banka çalışanı için aksiyon önerisi
-    risk_factors: List[RiskFactorDTO]       # Frontend'de çubuk grafik çizmek için faktör listesi
-
-
-class PredictionHistoryItemDTO(BaseModel):
-    """Müşterinin geçmiş tahmin listesindeki tek bir zaman satırı."""
-    prediction_id: int
-    predicted_churn: bool
-    churn_probability: float
-    risk_percentage: float
-    model_version: str
-    prediction_date: str
-
-
-class PredictionHistoryResponseDTO(BaseModel):
-    """GET /api/customers/<id>/history -> Müşterinin tüm geçmiş tahmin zaman çizelgesi."""
+class CustomerListItemDTO(BaseModel):
+    """Tüm müşteriler listesinde her satırda dönecek özet müşteri ve son tahmin bilgisi."""
     customer_id: int
     tc_no: str
     full_name: str
-    total_records: int
-    history: List[PredictionHistoryItemDTO]
-
-
-class RiskyCustomerItemDTO(BaseModel):
-    """Toplu riskli müşteri listesinde her satırda dönecek özet bilgi."""
-    customer_id: int
-    tc_no: str
-    full_name: str
+    gender: str
     city: str
     age: int
     balance: float
     credit_score: int
     num_of_products: int
     is_active_member: bool
-    churn_probability: float
-    risk_percentage: float
-    prediction_date: str
+    predicted_churn: Optional[bool] = None
+    churn_probability: Optional[float] = None
+    risk_percentage: Optional[float] = None
+    prediction_date: Optional[str] = None
 
 
-class PaginatedRiskyCustomersResponseDTO(BaseModel):
-    """GET /api/customers/risky -> Sayfalanmış (Paging) riskli müşteri listesi cevabı."""
+class PaginatedCustomersResponseDTO(BaseModel):
+    """GET /api/customers -> Sayfalanmış (Paging) tüm müşteriler listesi cevabı."""
     page: int                               # Bulunulan sayfa numarası
     limit: int                              # Sayfa başına kayıt sayısı (Varsayılan: 50)
-    total_count: int                        # Veritabanındaki toplam riskli müşteri sayısı
+    total_count: int                        # Veritabanındaki toplam müşteri sayısı
     total_pages: int                        # Toplam sayfa sayısı
-    items: List[RiskyCustomerItemDTO]       # O sayfadaki müşteriler
+    items: List[CustomerListItemDTO]        # O sayfadaki müşteriler
