@@ -1,0 +1,281 @@
+"""
+==============================================================================
+MERKEZİ FLASK API İSTEMCİSİ (frontend/api_client.py)
+==============================================================================
+Streamlit ekranlarının Flask REST API ile konuşmasını sağlayan tek kapıdır.
+
+Neden ayrı bir istemci dosyası yazdık?
+1. Sıfır doğrudan DB/ML bağımlılığı: Frontend katmanı asla `src/` modüllerini,
+   PostgreSQL'i veya Redis'i doğrudan import etmez; yalnızca HTTP (requests) ile
+   `API_BASE_URL` adresine istek atar. Böylece Docker'da ayrı bir konteyner
+   olarak bağımsız çalışabilir.
+2. Tek noktadan hata yönetimi: API kapalıysa, zaman aşımına uğrarsa veya
+   backend'den `ErrorResponseDTO` formatında çoklu alan hatası dönerse, arayüz
+   çökmeden kullanıcıya anlaşılır Türkçe mesajlar üretilir.
+3. Tekrarı önleme: 9 farklı endpoint tek bir sınıfta toplanır; view dosyaları
+   URL, header veya timeout detaylarıyla uğraşmaz.
+==============================================================================
+"""
+
+import os
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+import requests
+from dotenv import load_dotenv
+
+# ------------------------------------------------------------------------------
+# ORTAM DEĞİŞKENLERİ (Environment Variables) YÜKLEME
+# ------------------------------------------------------------------------------
+# load_dotenv(): Proje kök dizinindeki .env dosyasını okur ve içindeki değerleri
+# Python'ın ortam değişkenlerine (os.environ) yükler.
+load_dotenv()
+
+# os.getenv("API_BASE_URL", ...): .env dosyasında veya Docker ortamında tanımlı
+# adresi alır; eğer tanımlanmamışsa varsayılan olarak http://localhost:5000 kullanır.
+# .rstrip("/"): Adresin sonunda fazladan "/" varsa siler (ör. "http://localhost:5000/"
+# -> "http://localhost:5000"). Böylece sonuna "/api/health" eklerken "//api/health"
+# gibi bozuk bir URL oluşmasını önleriz.
+DEFAULT_API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:5000").rstrip("/")
+
+
+# @dataclass: Sadece veri tutan sınıflarda __init__, __repr__ gibi tekrar eden
+# metotları Python'ın otomatik üretmesini sağlayan dekoratördür.
+@dataclass
+class ApiResult:
+    """
+    Her API çağrısından dönen standart sonuç kutusu.
+
+    Ekranlar her seferinde HTTP status kodu veya ham JSON ayrıştırmak yerine
+    `result.ok` değerine bakar:
+    - True ise `result.data` içindeki sözlüğü kullanır.
+    - False ise `result.format_error_markdown()` ile hatayı ekrana basar.
+    """
+
+    ok: bool                                    # İstek başarılı mı? (HTTP 2xx -> True, diğerleri -> False)
+    status_code: int                            # HTTP durum kodu (200, 400, 404 vb.; bağlantı/timeout hatasında 0)
+    data: Optional[Dict[str, Any]] = None       # API'den gelen JSON gövdesi (başarılıysa veri, 503 health gibi durumda bile olabilir)
+    error_message: Optional[str] = None         # Kullanıcıya gösterilecek ana hata özeti
+
+    # field(default_factory=list): Python'da varsayılan değer olarak doğrudan `= []`
+    # yazmak tehlikelidir çünkü tüm nesneler aynı listeyi paylaşır.
+    # default_factory=list her yeni ApiResult nesnesi için sıfırdan boş liste üretir.
+    field_errors: List[Dict[str, str]] = field(default_factory=list)
+
+    def format_error_markdown(self) -> str:
+        """
+        Backend'in ErrorResponseDTO formatındaki genel hata mesajını ve varsa
+        `errors` listesindeki alan bazlı hataları Streamlit'te okunabilir Markdown
+        maddelerine çevirir.
+        """
+        # Ekrana basılacak satırları sırayla bu listede biriktireceğiz
+        lines: List[str] = []
+
+        # İlk satıra kalın (bold) genel hata mesajını koy
+        if self.error_message:
+            lines.append(f"**{self.error_message}**")
+        else:
+            lines.append("**Beklenmeyen bir API hatası oluştu.**")
+
+        # Eğer backend birden fazla alan hatası (ErrorResponseDTO.errors) gönderdiyse
+        # her birini alt alta `- alan_adi: hata mesajı` şeklinde madde işareti yap
+        if self.field_errors:
+            for item in self.field_errors:
+                if isinstance(item, dict):
+                    field_name = item.get("field", "alan")
+                    msg = item.get("message", "Geçersiz değer")
+                    lines.append(f"- `{field_name}`: {msg}")
+                else:
+                    # Beklenmedik düz metin gelirse de çökmeden satıra ekle
+                    lines.append(f"- {item}")
+
+        # Listedeki tüm satırları yeni satır (\n) ile birleştirip tek metin döndür
+        return "\n".join(lines)
+
+
+class ChurnApiClient:
+    """Flask REST API'deki 9 endpoint'i saran merkezi HTTP istemcisi."""
+
+    def __init__(self, base_url: Optional[str] = None, timeout: float = 10.0) -> None:
+        # Dışarıdan özel bir adres verilmezse .env'den okunan DEFAULT_API_BASE_URL kullanılır
+        self.base_url = (base_url or DEFAULT_API_BASE_URL).rstrip("/")
+        # Sunucu yanıt vermezse sonsuza kadar beklememek için varsayılan 10 sn sınır
+        self.timeout = timeout
+        # requests.Session(): Her istekte sıfırdan TCP bağlantısı açıp kapatmak yerine
+        # açık bağlantıyı tekrar kullanarak (Keep-Alive) sayfa geçişlerini hızlandırır.
+        self.session = requests.Session()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[Dict[str, Any]] = None,
+        json_body: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None,
+    ) -> ApiResult:
+        """
+        Tüm HTTP isteklerini gönderen ortak yardımcı metod.
+        Bağlantı hatalarını, zaman aşımını ve backend ErrorResponseDTO yanıtlarını
+        tek yerden yakalar.
+        """
+        # Örn: "http://localhost:5000" + "/api/customers" -> "http://localhost:5000/api/customers"
+        url = f"{self.base_url}{path}"
+        # Metoda özel bir timeout verilmişse onu kullan (ör. health için 5 sn), yoksa 10 sn
+        request_timeout = timeout if timeout is not None else self.timeout
+
+        # URL query parametrelerinde değeri `None` olan alanları temizliyoruz.
+        # Örn: Kullanıcı `min_risk` seçmediyse URL'ye `?min_risk=None` gitmesini engeller,
+        # sadece dolu olan parametreleri gönderir.
+        cleaned_params = (
+            {k: v for k, v in params.items() if v is not None}
+            if params is not None
+            else None
+        )
+
+        # Ağ/sunucu seviyesindeki 3 farklı hatayı birbirinden ayırarak yakalıyoruz:
+        try:
+            response = self.session.request(
+                method=method,
+                url=url,
+                params=cleaned_params,
+                json=json_body,
+                timeout=request_timeout,
+            )
+        except requests.exceptions.ConnectionError:
+            # Sunucu hiç kapalıysa veya port dinlenmiyorsa buraya düşer (örn. app.py açılmamış)
+            return ApiResult(
+                ok=False,
+                status_code=0,
+                error_message=(
+                    "Flask API sunucusuna bağlanılamadı. "
+                    "Backend'in (app.py) çalıştığından emin olun."
+                ),
+            )
+        except requests.exceptions.Timeout:
+            # Sunucu açık ama belirlenen sürede (örn. 10 sn) cevap veremediyse buraya düşer
+            return ApiResult(
+                ok=False,
+                status_code=0,
+                error_message=(
+                    "API sunucusu zaman aşımına uğradı. "
+                    "Lütfen bağlantıyı ve servisleri kontrol edin."
+                ),
+            )
+        except requests.exceptions.RequestException as exc:
+            # Yukarıdakiler dışındaki diğer tüm requests/ağ hataları için genel güvenlik ağı
+            return ApiResult(
+                ok=False,
+                status_code=0,
+                error_message=f"İstek sırasında ağ hatası oluştu: {exc}",
+            )
+
+        # Sunucudan cevap geldi; gövdeyi JSON olarak çözmeyi dene.
+        # Eğer sunucu JSON yerine düz HTML hata sayfası dönerse ValueError yakalanır
+        # ve arayüz çökmez.
+        payload: Optional[Any] = None
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+
+        # Gelen JSON geçerli bir sözlük (dict) ise al, değilse None bırak
+        payload_dict = payload if isinstance(payload, dict) else None
+
+        # HTTP 200-299 arası (200 OK, 201 Created vb.) -> İşlem başarılı!
+        if 200 <= response.status_code < 300:
+            return ApiResult(
+                ok=True,
+                status_code=response.status_code,
+                data=payload_dict,
+            )
+
+        # HTTP 400, 404, 409, 500, 503 gibi hata durumları:
+        # Backend'deki Global Exception Handler'ın döndürdüğü ErrorResponseDTO
+        # (`message` ve `errors` listesi) alanlarını ayıklıyoruz.
+        # Önemli not: `/api/health` 503 döndüğünde bile `components` sözlüğünü gövdede
+        # gönderdiği için `data=payload_dict` bilgisini kaybetmeyip saklıyoruz.
+        error_message = (
+            payload_dict.get("message")
+            if payload_dict and payload_dict.get("message")
+            else f"API isteği başarısız oldu (HTTP {response.status_code})."
+        )
+        raw_errors = payload_dict.get("errors") if payload_dict else None
+        field_errors = raw_errors if isinstance(raw_errors, list) else []
+
+        return ApiResult(
+            ok=False,
+            status_code=response.status_code,
+            data=payload_dict,
+            error_message=error_message,
+            field_errors=field_errors,
+        )
+
+    # --------------------------------------------------------------------------
+    # 9 Flask Endpoint Metodu
+    # --------------------------------------------------------------------------
+    # Aşağıdaki her metod, backend'deki customer_controller.py içindeki bir route'a
+    # birebir karşılık gelir. Ekranlar URL stringlerini bilmek zorunda kalmaz.
+
+    def get_health(self) -> ApiResult:
+        """1. GET /api/health -> PostgreSQL, XGBoost ve Redis sağlık kontrolü (kısa 5 sn timeout)."""
+        return self._request("GET", "/api/health", timeout=5.0)
+
+    def lookup_customer(
+        self,
+        tc_no: Optional[str] = None,
+        customer_id: Optional[int] = None,
+    ) -> ApiResult:
+        """2. GET /api/customers/lookup -> T.C. No veya ID ile tekil müşteri + Redis/DB kaynak bilgisi."""
+        # Sadece dolu verilen parametre URL'ye eklenir (diğeri None olduğu için temizlenir)
+        return self._request(
+            "GET",
+            "/api/customers/lookup",
+            params={"tc_no": tc_no, "customer_id": customer_id},
+        )
+
+    def get_customer_history(self, customer_id: int) -> ApiResult:
+        """3. GET /api/customers/<id>/history -> Müşterinin geçmiş tahmin zaman çizelgesi."""
+        return self._request("GET", f"/api/customers/{customer_id}/history")
+
+    def get_risky_customers(self, page: int = 1, limit: int = 50) -> ApiResult:
+        """4. GET /api/customers/risky -> Model eşiği üzerindeki riskli müşteriler (sayfalamalı)."""
+        return self._request(
+            "GET",
+            "/api/customers/risky",
+            params={"page": page, "limit": limit},
+        )
+
+    def get_all_customers(
+        self,
+        page: int = 1,
+        limit: int = 50,
+        min_risk: Optional[float] = None,
+        max_risk: Optional[float] = None,
+    ) -> ApiResult:
+        """5. GET /api/customers -> Sayfalanmış tüm müşteriler (+ opsiyonel min_risk / max_risk filtresi)."""
+        return self._request(
+            "GET",
+            "/api/customers",
+            params={
+                "page": page,
+                "limit": limit,
+                "min_risk": min_risk,
+                "max_risk": max_risk,
+            },
+        )
+
+    def create_customer(self, payload: Dict[str, Any]) -> ApiResult:
+        """6. POST /api/customers -> Yeni müşteri ekler, ACID ile DB'ye yazar ve ilk ML tahminini üretir."""
+        return self._request("POST", "/api/customers", json_body=payload)
+
+    def update_customer(self, customer_id: int, payload: Dict[str, Any]) -> ApiResult:
+        """7. PUT /api/customers/<id> -> Müşteriyi günceller, yeni tahmin üretir ve Redis cache'i temizler."""
+        return self._request("PUT", f"/api/customers/{customer_id}", json_body=payload)
+
+    def delete_customer(self, customer_id: int) -> ApiResult:
+        """8. DELETE /api/customers/<id> -> Müşteriyi (CASCADE) siler ve Redis cache'i temizler."""
+        return self._request("DELETE", f"/api/customers/{customer_id}")
+
+    def simulate_prediction(self, payload: Dict[str, Any]) -> ApiResult:
+        """9. POST /api/predict -> DB'ye kaydetmeden canlı What-If churn simülasyonu yapar."""
+        return self._request("POST", "/api/predict", json_body=payload)
