@@ -1,3 +1,42 @@
+# ==============================================================================
+# ÇALIŞMA NOTU
+# ==============================================================================
+
+# Soru: Model neye göre düşük, orta veya yüksek seviyede riskli mesajı veriyor?
+#
+# Cevap: Risk seviyesi kararı `classify_risk_level(probability)` metodunda, modelin
+# ürettiği `churn_probability` (0 ile 1 arası terk etme olasılığı) değerine göre verilir:
+#
+#   1) probability >= self.threshold (~0.6819) -> "Yüksek Risk" (predicted_churn=True)
+#      Mesaj: "KRİTİK ALARM: Müşteriyle derhal iletişime geçin. Kredi kartı aidat
+#              muafiyeti veya özel mevduat faiz oranı teklif edilmelidir."
+#
+#   2) 0.35 <= probability < self.threshold   -> "Orta Risk" (predicted_churn=False)
+#      Mesaj: "ERKEN UYARI: Müşteri yakından izlenmeli. Mobil bankacılık kullanımını
+#              artıracak bonus/puan kampanyası gönderilebilir."
+#
+#   3) probability < 0.35                     -> "Düşük Risk" (predicted_churn=False)
+#      Mesaj: "GÜVENLİ: Müşteri sadakati yüksek görünüyor, ek bir aksiyona gerek yoktur."
+#
+# İki eşik nereden geliyor?
+# - Üst eşik (`self.threshold` = 0.6819): Sabit yazılmadı; eğitim sırasında
+#   `scripts/train_model.py` içinde `precision_recall_curve` ile F1 skorunu maksimize
+#   eden nokta olarak hesaplanıp `models/optimal_threshold.joblib` dosyasına kaydedildi.
+#   Model yeniden eğitilirse bu eşik otomatik olarak güncellenir.
+# - Alt eşik (0.35): ML modelinden değil, iş kuralı (business rule) olarak kodda sabit
+#   (hardcoded) tanımlıdır. Amacı henüz churn sayılmayan ama tehlikeye yaklaşan
+#   müşterileri "Erken Uyarı" bandında ayırmaktır.
+#
+# Mülakatta sorulabilecek 2 eleştirel nokta:
+# - 0.35 neden sabit?: Model eşiği dinamik ama 0.35 sabittir; yeni eğitilen bir modelin
+#   eşiği örneğin 0.30 çıkarsa alt eşik üst eşiğin üzerinde kalabilir. İdealde .env/config
+#   üzerinden yönetilmeli veya `self.threshold * 0.5` gibi dinamik oranlanmalıdır.
+# - Yuvarlama kenar durumu: `predict_for_customer` içinde `predicted_churn` ham
+#   `probability` ile, `risk_level` ise 4 haneye yuvarlanmış `rounded_prob` ile
+#   karşılaştırılır. Çok nadir de olsa 0.68189 gibi bir sınır değerde
+#   `predicted_churn=False` iken `risk_level="Yüksek Risk"` çıkma ihtimali vardır.
+# ==============================================================================
+
 """
 ==============================================================================
 YAPAY ZEKA TAHMİN MOTORU SERVİSİ (services/churn_service.py)
