@@ -217,8 +217,8 @@ class ChurnApiClient:
     # birebir karşılık gelir. Ekranlar URL stringlerini bilmek zorunda kalmaz.
 
     def get_health(self) -> ApiResult:
-        """1. GET /api/health -> PostgreSQL, XGBoost ve Redis sağlık kontrolü (kısa 5 sn timeout)."""
-        return self._request("GET", "/api/health", timeout=5.0)
+        """1. GET /api/health -> PostgreSQL, XGBoost ve Redis sağlık kontrolü (8 sn timeout)."""
+        return self._request("GET", "/api/health", timeout=8.0)
 
     def lookup_customer(
         self,

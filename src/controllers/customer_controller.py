@@ -74,12 +74,41 @@ def create_customer_blueprint(
         status_label = "UP" if (overall_up and redis_ok) else ("DEGRADED" if overall_up else "DOWN")
         http_code = 200 if overall_up else 503
 
+        if db_ok and ml_ok and redis_ok:
+            summary = "Tüm servisler (PostgreSQL, XGBoost, Redis) sorunsuz çalışıyor."
+        elif db_ok and ml_ok and not redis_ok:
+            summary = "Sistem çalışıyor (DEGRADED): Redis kapalı, sorgular PostgreSQL üzerinden devam ediyor."
+        elif not db_ok and not redis_ok:
+            summary = "Sistem çalışamıyor (DOWN): PostgreSQL ve Redis erişilemiyor (Docker konteynerlerini kontrol edin)."
+        elif not db_ok:
+            summary = "Sistem çalışamıyor (DOWN): PostgreSQL veritabanına erişilemiyor (Docker konteynerini başlatın)."
+        else:
+            summary = "Sistem çalışamıyor (DOWN): XGBoost modeli belleğe yüklenemedi."
+
         return jsonify({
             "status": status_label,
+            "summary": summary,
             "components": {
-                "postgresql": "UP" if db_ok else "DOWN",
-                "xgboost_model": "READY" if ml_ok else "NOT_LOADED",
-                "redis_cache": "UP" if redis_ok else "DOWN (PostgreSQL Fallback Aktif)",
+                "postgresql": (
+                    "Çalışıyor (UP)"
+                    if db_ok
+                    else "Kapalı / Erişilemiyor (PostgreSQL Docker konteynerini kontrol edin)"
+                ),
+                "xgboost_model": (
+                    "Hazır (READY)"
+                    if ml_ok
+                    else "Yüklenemedi (models/*.joblib dosyalarını kontrol edin)"
+                ),
+                "redis_cache": (
+                    "Çalışıyor (UP)"
+                    if redis_ok
+                    else "Kapalı / Erişilemiyor (PostgreSQL Fallback Aktif)"
+                ),
+            },
+            "components_ok": {
+                "postgresql": db_ok,
+                "xgboost_model": ml_ok,
+                "redis_cache": redis_ok,
             },
         }), http_code
 

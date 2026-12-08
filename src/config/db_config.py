@@ -34,5 +34,6 @@ def get_db_engine():
         pool_size=10,        # Aynı anda sürekli açık ve hazır bekleyen kalıcı bağlantı sayısı (her istekte yeniden bağlanma süresinden tasarruf)
         max_overflow=20,     # Çok yoğun trafikte 10 bağlantı dolarsa, geçici olarak açabilecek ekstra +20 bağlantı hakkı
         pool_pre_ping=True,  # Sorguyu göndermeden önce "PostgreSQL hala ayakta mı?" diye 1 ms kontrol yapar (kopmuş bağlantıları önler)
-        pool_recycle=1800    # 1800 saniyede (30 dakika) bir eski bağlantıları kapatıp taze bağlantı açar (bellek sızıntısını önler)
+        pool_recycle=1800,   # 1800 saniyede (30 dakika) bir eski bağlantıları kapatıp taze bağlantı açar (bellek sızıntısını önler)
+        connect_args={"connect_timeout": 2},  # PostgreSQL kapalıysa 20+ sn asılı kalmadan 2 saniyede hızlıca hata döner
     )
