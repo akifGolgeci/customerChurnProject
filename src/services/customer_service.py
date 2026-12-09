@@ -13,7 +13,9 @@ Controller ile Repository arasında köprü kurar:
 
 from datetime import date
 import math
+import time
 from typing import Dict, Optional
+import pandas as pd
 from src.cache.redis_client import RedisCacheClient
 from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
@@ -26,6 +28,7 @@ from src.dtos.customer_dto import (
     PaginatedCustomersResponseDTO,
 )
 from src.dtos.prediction_dto import (
+    BatchPredictionResponseDTO,
     PaginatedRiskyCustomersResponseDTO,
     PredictionHistoryItemDTO,
     PredictionHistoryResponseDTO,
@@ -34,6 +37,7 @@ from src.dtos.prediction_dto import (
 )
 from src.exceptions.exceptions import BusinessValidationError, CustomerNotFoundError
 from src.config.logger import get_logger
+from src.ml.features import MODEL_VERSION
 from src.repositories.customer_repository import CustomerRepository
 from src.services.churn_service import ChurnService
 
@@ -103,7 +107,7 @@ class CustomerService:
         2. Bulamazsa (Cache MISS veya Redis kapalıysa) PostgreSQL'den çeker ve Cache'e yazar.
         """
         if not tc_no and customer_id is None:
-            raise BusinessValidationError("Arama yapmak için 'tc_no' veya 'customer_id' parametrelerinden birini girmelisiniz.")
+            raise BusinessValidationError("Arama yapmak için T.C. Kimlik No veya Müşteri ID bilgilerinden birini girmelisiniz.")
 
         cache_key = f"customer:tc:{tc_no}" if tc_no else f"customer:id:{customer_id}"
 
@@ -259,13 +263,22 @@ class CustomerService:
             tc_no=deleted["tc_no"],
         )
 
-    def get_prediction_history(self, customer_id: int) -> PredictionHistoryResponseDTO:
-        """Bir müşterinin zaman içindeki tüm geçmiş churn tahmin kayıtlarını döndürür."""
+    def get_prediction_history(
+        self, customer_id: int, page: int = 1, limit: int = 10
+    ) -> PredictionHistoryResponseDTO:
+        """Bir müşterinin zaman içindeki geçmiş churn tahmin kayıtlarını sayfalamalı (Paging) döndürür."""
+        if page < 1:
+            raise BusinessValidationError("Sayfa numarası en az 1 olmalıdır.")
+        if limit < 1 or limit > 100:
+            raise BusinessValidationError("Sayfa başına kayıt sayısı 1 ile 100 arasında olmalıdır.")
+
         customer = self.repository.get_customer_by_id(customer_id)
         if customer is None:
             raise CustomerNotFoundError(f"Müşteri (ID: {customer_id}) bulunamadı.")
 
-        rows = self.repository.get_prediction_history(customer_id)
+        rows, total_count = self.repository.get_prediction_history(customer_id, page=page, limit=limit)
+        total_pages = math.ceil(total_count / limit) if total_count > 0 else 1
+
         history_items = [
             PredictionHistoryItemDTO(
                 prediction_id=int(r["prediction_id"]),
@@ -282,7 +295,10 @@ class CustomerService:
             customer_id=int(customer["customer_id"]),
             tc_no=str(customer["tc_no"]),
             full_name=f"{customer['first_name']} {customer['last_name']}",
-            total_records=len(history_items),
+            page=page,
+            limit=limit,
+            total_records=total_count,
+            total_pages=total_pages,
             history=history_items,
         )
 
@@ -291,9 +307,9 @@ class CustomerService:
     ) -> PaginatedRiskyCustomersResponseDTO:
         """Sayfalamalı (Paging) en riskli müşteriler listesini döndürür."""
         if page < 1:
-            raise BusinessValidationError("Sayfa numarası (page) en az 1 olmalıdır.")
+            raise BusinessValidationError("Sayfa numarası en az 1 olmalıdır.")
         if limit < 1 or limit > 100:
-            raise BusinessValidationError("Sayfa başına kayıt sayısı (limit) 1 ile 100 arasında olmalıdır.")
+            raise BusinessValidationError("Sayfa başına kayıt sayısı 1 ile 100 arasında olmalıdır.")
 
         rows, total_count = self.repository.get_risky_customers_paginated(page=page, limit=limit)
         total_pages = math.ceil(total_count / limit) if total_count > 0 else 1
@@ -330,21 +346,27 @@ class CustomerService:
         limit: int = 50,
         min_risk: Optional[float] = None,
         max_risk: Optional[float] = None,
+        risk_level: Optional[str] = None,
     ) -> PaginatedCustomersResponseDTO:
-        """Sayfalamalı (Paging) ve opsiyonel risk aralığı filtreli tüm müşteriler listesini döndürür."""
+        """Sayfalamalı (Paging), opsiyonel risk seviyesi ve risk aralığı filtreli tüm müşteriler listesini döndürür."""
         if page < 1:
-            raise BusinessValidationError("Sayfa numarası (page) en az 1 olmalıdır.")
+            raise BusinessValidationError("Sayfa numarası en az 1 olmalıdır.")
         if limit < 1 or limit > 100:
-            raise BusinessValidationError("Sayfa başına kayıt sayısı (limit) 1 ile 100 arasında olmalıdır.")
+            raise BusinessValidationError("Sayfa başına kayıt sayısı 1 ile 100 arasında olmalıdır.")
         if min_risk is not None and (min_risk < 0.0 or min_risk > 1.0):
-            raise BusinessValidationError("Minimum risk olasılığı (min_risk) 0.0 ile 1.0 arasında olmalıdır.")
+            raise BusinessValidationError("Minimum risk olasılığı 0.0 ile 1.0 arasında olmalıdır.")
         if max_risk is not None and (max_risk < 0.0 or max_risk > 1.0):
-            raise BusinessValidationError("Maksimum risk olasılığı (max_risk) 0.0 ile 1.0 arasında olmalıdır.")
+            raise BusinessValidationError("Maksimum risk olasılığı 0.0 ile 1.0 arasında olmalıdır.")
         if min_risk is not None and max_risk is not None and min_risk > max_risk:
-            raise BusinessValidationError("'min_risk' değeri 'max_risk' değerinden büyük olamaz.")
+            raise BusinessValidationError("Minimum risk değeri maksimum risk değerinden büyük olamaz.")
 
         rows, total_count = self.repository.get_all_customers_paginated(
-            page=page, limit=limit, min_risk=min_risk, max_risk=max_risk
+            page=page,
+            limit=limit,
+            min_risk=min_risk,
+            max_risk=max_risk,
+            risk_level=risk_level,
+            risk_threshold=self.churn_service.threshold,
         )
         total_pages = math.ceil(total_count / limit) if total_count > 0 else 1
 
@@ -379,4 +401,76 @@ class CustomerService:
             total_count=total_count,
             total_pages=total_pages,
             items=items,
+        )
+
+    def rescore_customer(self, customer_id: int) -> CustomerUpdateResponseDTO:
+        """
+        POST /api/customers/<id>/predict:
+        Mevcut müşterinin güncel veritabanı bilgilerini (ör. değişen yaşı) kullanarak
+        XGBoost modelini yeniden çalıştırır, tarihçeye yeni satır ekler ve Cache'i temizler.
+        """
+        existing_row = self.repository.get_customer_by_id(customer_id)
+        if existing_row is None:
+            raise CustomerNotFoundError(f"Tahmin üretilecek müşteri (ID: {customer_id}) bulunamadı.")
+
+        ml_input = {
+            "gender": existing_row["gender"],
+            "city": existing_row["city"],
+            "age": existing_row["age"],
+            "credit_score": existing_row["credit_score"],
+            "balance": existing_row["balance"],
+            "tenure": existing_row["tenure"],
+            "num_of_products": existing_row["num_of_products"],
+            "is_active_member": existing_row["is_active_member"],
+            "estimated_salary": existing_row["estimated_salary"],
+        }
+        new_prediction = self.churn_service.predict_for_customer(ml_input)
+        prediction_data = {
+            "predicted_churn": new_prediction["predicted_churn"],
+            "churn_probability": new_prediction["churn_probability"],
+            "model_version": new_prediction["model_version"],
+        }
+
+        self.repository.insert_prediction(customer_id=customer_id, prediction_data=prediction_data)
+        self.cache.invalidate_customer(customer_id=customer_id, tc_no=existing_row["tc_no"])
+
+        updated_row = self.repository.get_customer_by_id(customer_id)
+        updated_dto = self._map_row_to_dto(updated_row, data_source="PostgreSQL")
+
+        return CustomerUpdateResponseDTO(
+            message="Müşteri için güncel churn tahmini hesaplandı ve tarihçeye eklendi.",
+            customer=updated_dto,
+        )
+
+    def rescore_all_customers(self) -> BatchPredictionResponseDTO:
+        """
+        POST /api/customers/predict-all:
+        Veritabanındaki tüm müşterileri mevcut yaşı ve finansal profiliyle toplu
+        skorlar, yeni dönem tahminlerini tarihçeye ekler ve tüm önbelleği temizler.
+        """
+        t0 = time.monotonic()
+        rows = self.repository.get_all_customers_for_scoring()
+        if not rows:
+            return BatchPredictionResponseDTO(
+                message="Skorlanacak müşteri kaydı bulunamadı.",
+                total_scored=0,
+                risky_count=0,
+                model_version=MODEL_VERSION,
+                duration_seconds=round(time.monotonic() - t0, 2),
+            )
+
+        customers_df = pd.DataFrame(rows)
+        predictions = self.churn_service.predict_batch(customers_df)
+        self.repository.bulk_insert_predictions(predictions)
+        self.cache.invalidate_all_customers()
+
+        risky_count = sum(1 for p in predictions if p["predicted_churn"])
+        duration = round(time.monotonic() - t0, 2)
+
+        return BatchPredictionResponseDTO(
+            message=f"{len(predictions)} müşteri başarıyla yeniden skorlandı.",
+            total_scored=len(predictions),
+            risky_count=risky_count,
+            model_version=MODEL_VERSION,
+            duration_seconds=duration,
         )

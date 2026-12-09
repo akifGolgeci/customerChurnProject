@@ -1,77 +1,163 @@
 """
 ==============================================================================
-1. EKRAN: GENEL BAKIŞ VE TÜM MÜŞTERİLER LİSTESİ (frontend/views/overview.py)
+1. EKRAN: MÜŞTERİ LİSTESİ, RİSK FİLTRESİ VE TOPLU SKORLAMA (src/frontend/views/overview.py)
 ==============================================================================
-Backend'deki `GET /api/customers` endpoint'ini kullanarak veritabanındaki
-müşterileri sayfa sayfa (paging) ve isteğe bağlı risk aralığı filtresiyle
-ekranda listeler.
+Bu ekran tüm müşteri listesi, yüksek riskli müşteriler filtresi, özel risk
+aralığı, CSV dışa aktarım ve toplu yeniden skorlama (Batch Scoring) işlemlerini
+tek merkezde toplar:
 
-Streamlit Hatırlatması:
-Kullanıcı bir checkbox'a, slider'a veya butona her bastığında Streamlit bu
-fonksiyonu en baştan yeniden çalıştırır. Bu yüzden kaçıncı sayfada olduğumuzu
-sıradan bir Python değişkeninde değil, `st.session_state` (oturum belleği)
-içinde saklarız.
+1. Filtreleme Modu:
+   - "Tümü"              -> GET /api/customers
+   - "Sadece Riskliler"  -> GET /api/customers/risky (model eşiği üzerindeki kayıtlar)
+   - "Özel Risk Aralığı" -> GET /api/customers?min_risk=...&max_risk=...
+2. Toplu Churn Skorlama (st.expander içinde onaylı buton):
+   - POST /api/customers/predict-all -> Tüm müşterileri güncel yaşı/profiliyle
+     yeniden skorlar, tarihçeye yeni dönem ekler ve Redis önbelleğini temizler.
+3. CSV Dışa Aktarım (st.download_button):
+   - Seçili filtredeki aktif sayfayı Excel uyumlu (utf-8-sig) CSV olarak indirir.
 ==============================================================================
 """
 
 import pandas as pd
 import streamlit as st
 
-from frontend.api_client import ChurnApiClient
+from src.frontend.api_client import ChurnApiClient
+from src.frontend.formatters import (
+    format_currency_tr,
+    format_datetime_tr,
+    format_percent_tr,
+    get_customer_table_column_config,
+)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _fetch_risk_thresholds(base_url: str) -> tuple[float, float]:
+    """
+    Modelin gerçek düşük/orta/yüksek risk sınırlarını GET /api/health üzerinden dinamik okur.
+    Sunucuya ulaşılamazsa güvenli varsayılan (0.35, 0.65) değerlerini döndürür.
+    """
+    result = ChurnApiClient(base_url=base_url).get_health()
+    data = result.data if isinstance(result.data, dict) else {}
+    thresholds = data.get("risk_thresholds") if isinstance(data, dict) else {}
+    if isinstance(thresholds, dict):
+        medium_min = float(thresholds.get("medium_min", 0.35))
+        high_min = float(thresholds.get("high_min", 0.65))
+        return medium_min, high_min
+    return 0.35, 0.65
 
 
 def render_overview(client: ChurnApiClient) -> None:
-    """Tüm müşteriler ekranını (filtreler + KPI kartları + tablo + sayfalama) çizer."""
-    st.header("Müşteri Listesi")
+    """Müşteri listesi, 3'lü risk filtresi, CSV indir, toplu skorlama ve sayfalama ekranı."""
+    st.header("Müşteri Listesi & Risk Takibi")
     st.caption(
-        "Veritabanındaki müşterileri sayfa sayfa inceleyebilir, isterseniz "
-        "churn olasılık aralığına (0.00 - 1.00) göre filtreleyebilirsiniz."
+        "Tüm müşterileri listeleyebilir, yalnızca yüksek risklileri veya özel bir "
+        "risk aralığını filtreleyebilir, sayfayı CSV olarak indirebilir ve toplu "
+        "churn skorlaması çalıştırabilirsiniz."
     )
 
     # --------------------------------------------------------------------------
-    # 1. OTURUM BELLEĞİ (st.session_state) İLE SAYFA DURUMUNU KORUMA
+    # 1. OTURUM BELLEĞİ (st.session_state) İLE SAYFA VE MESAJ DURUMU KORUMA
     # --------------------------------------------------------------------------
-    # Sayfa ilk kez açılıyorsa başlangıç değerlerini tanımlıyoruz.
     if "overview_page" not in st.session_state:
         st.session_state["overview_page"] = 1
     if "overview_filter_sig" not in st.session_state:
         st.session_state["overview_filter_sig"] = None
+    if "overview_batch_msg" not in st.session_state:
+        st.session_state["overview_batch_msg"] = None
+
+    # Bir önceki işlemde toplu skorlama yapıldıysa kullanıcıya başarı mesajını göster
+    if st.session_state.get("overview_batch_msg"):
+        st.success(st.session_state["overview_batch_msg"])
+        st.session_state["overview_batch_msg"] = None
 
     # --------------------------------------------------------------------------
-    # 2. ÜST FİLTRE ÇUBUĞU (3 Sütunlu Yerleşim)
+    # 2. TOPLU CHURN SKORLAMA PANELİ (Açılır / Kapanır Kutu - st.expander)
     # --------------------------------------------------------------------------
-    col_check, col_slider, col_limit = st.columns([1.2, 2.3, 1.0])
+    # Yanlışlıkla tüm veritabanını skorlamayı engellemek için işlemi açılır kutu
+    # ve onay kutucuğu arkasında güvenli hale getiriyoruz.
+    with st.expander("⚙️ Toplu Churn Skorlama (Tüm Müşteriler)"):
+        st.caption(
+            "Veritabanındaki tüm müşterilerin güncel yaşı ve hesap bilgileriyle "
+            "XGBoost modeli topluca çalıştırılır, tahmin tarihçesine yeni dönem "
+            "kaydı eklenir ve Redis önbelleği temizlenir."
+        )
+        confirm_batch = st.checkbox(
+            "Tüm müşteriler için toplu churn skorlamasını başlatmayı onaylıyorum",
+            key="confirm_batch_rescore",
+        )
+        if st.button(
+            "🔄 Tüm Müşterileri Yeniden Skorla",
+            disabled=not confirm_batch,
+            use_container_width=True,
+        ):
+            with st.spinner("Tüm müşteriler XGBoost ile yeniden skorlanıyor..."):
+                batch_result = client.rescore_all_customers()
 
-    with col_check:
-        # Checkbox işaretlenmezse backend'e min_risk / max_risk gönderilmez
-        use_risk_filter = st.checkbox("Risk aralığı filtresi uygula", value=False)
+            if not batch_result.ok or not batch_result.data:
+                st.error(batch_result.format_error_markdown())
+            else:
+                bdata = batch_result.data
+                st.session_state["overview_batch_msg"] = (
+                    f"{bdata.get('message', 'Toplu skorlama tamamlandı.')} | "
+                    f"Riskli Müşteri: {bdata.get('risky_count', 0)} | "
+                    f"Süre: {bdata.get('duration_seconds', 0)} sn"
+                )
+                st.rerun()
 
-    with col_slider:
-        if use_risk_filter:
-            # İki uçlu slider: (min_risk, max_risk) şeklinde demet (tuple) döndürür
+    # --------------------------------------------------------------------------
+    # 3. ÜST FİLTRE ÇUBUĞU (Dinamik Risk Seviyesi + Otomatik Sınırlı Risk Aralığı)
+    # --------------------------------------------------------------------------
+    # Modelin güncel eşik değerlerini backend'den çekiyoruz; böylece hem selectbox
+    # etiketlerinde gerçek aralıklar yazar hem de "Özel risk aralığı ekle" slider'ı
+    # seçili risk seviyesinin kendi aralığına otomatik kilitlenir.
+    medium_min, high_min = _fetch_risk_thresholds(client.base_url)
+    med_r = round(medium_min, 2)
+    high_r = round(high_min, 2)
+
+    risk_level_options = {
+        "Tümü (0.00 - 1.00)": (None, 0.0, 1.0),
+        f"Yüksek Risk ({high_min:.2f} - 1.00)": ("high", high_r, 1.0),
+        f"Orta Risk ({medium_min:.2f} - {high_min:.2f})": ("medium", med_r, high_r),
+        f"Düşük Risk (0.00 - {medium_min:.2f})": ("low", 0.0, med_r),
+    }
+
+    col_level, col_range, col_limit = st.columns([1.45, 1.65, 0.9])
+
+    with col_level:
+        risk_level_label = st.selectbox(
+            "Risk Seviyesi",
+            options=list(risk_level_options.keys()),
+            index=0,
+        )
+        selected_risk_level, bound_min, bound_max = risk_level_options[risk_level_label]
+
+    with col_range:
+        use_risk_range = st.checkbox("Özel risk aralığı ekle", value=False)
+        if use_risk_range:
+            # key içinde risk seviyesini kullanıyoruz ki seviye değişince slider yeni
+            # [bound_min, bound_max] aralığına temizce sıfırlansın ve sınır hatası vermesin.
             min_risk, max_risk = st.slider(
-                "Churn Olasılık Aralığı (0.00 - 1.00)",
-                min_value=0.0,
-                max_value=1.0,
-                value=(0.35, 1.00),
-                step=0.05,
+                f"Churn Olasılık Aralığı ({bound_min:.2f} - {bound_max:.2f})",
+                min_value=float(bound_min),
+                max_value=float(bound_max),
+                value=(float(bound_min), float(bound_max)),
+                step=0.01,
+                key=f"overview_risk_slider_{selected_risk_level or 'all'}",
             )
         else:
             min_risk = None
             max_risk = None
-            st.caption("Risk filtresi kapalı — tüm müşteriler listeleniyor.")
+            st.caption(f"Seçili seviye aralığı: {bound_min:.2f} - {bound_max:.2f}")
 
     with col_limit:
-        # index=1 -> options listesindeki 2. elemanı (50) varsayılan yapar
         limit = st.selectbox(
             "Sayfa başına kayıt",
             options=[25, 50, 100],
-            index=1,
+            index=1,  # Varsayılan: 50
         )
 
-    # Eğer kullanıcı filtreyi veya sayfa limitini değiştirdiyse 1. sayfaya dön!
-    # Aksi halde 150. sayfadayken dar bir filtre seçerse boş sayfa görür.
-    current_sig = (use_risk_filter, min_risk, max_risk, limit)
+    # Filtrelerden herhangi biri değiştiyse 1. sayfaya sıfırla
+    current_sig = (selected_risk_level, use_risk_range, min_risk, max_risk, limit)
     if st.session_state["overview_filter_sig"] is not None:
         if st.session_state["overview_filter_sig"] != current_sig:
             st.session_state["overview_page"] = 1
@@ -80,18 +166,17 @@ def render_overview(client: ChurnApiClient) -> None:
     current_page = st.session_state["overview_page"]
 
     # --------------------------------------------------------------------------
-    # 3. FLASK API ÇAĞRISI (GET /api/customers)
+    # 4. FLASK API ÇAĞRISI (GET /api/customers)
     # --------------------------------------------------------------------------
-    # st.spinner: API cevabı gelene kadar ekranda dönen yükleniyor animasyonu gösterir
     with st.spinner("Müşteriler yükleniyor..."):
         result = client.get_all_customers(
             page=current_page,
             limit=limit,
             min_risk=min_risk,
             max_risk=max_risk,
+            risk_level=selected_risk_level,
         )
 
-    # Hata varsa (ör. API kapalı veya geçersiz aralık) güzel Markdown kutusuyla göster
     if not result.ok:
         st.error(result.format_error_markdown())
         return
@@ -103,33 +188,31 @@ def render_overview(client: ChurnApiClient) -> None:
     page = int(data.get("page", current_page))
 
     # --------------------------------------------------------------------------
-    # 4. ÖZET KPI METRİK KARTLARI
+    # 5. ÖZET KPI METRİK KARTLARI
     # --------------------------------------------------------------------------
     kpi1, kpi2, kpi3 = st.columns(3)
     with kpi1:
-        # Binlik ayraç olarak nokta kullanarak okunabilirliği artır (ör. 10.000)
         st.metric("Toplam Müşteri", f"{total_count:,}".replace(",", "."))
     with kpi2:
         st.metric("Sayfa", f"{page} / {max(total_pages, 1)}")
     with kpi3:
-        filter_label = (
-            f"{min_risk:.2f} - {max_risk:.2f}"
-            if (min_risk is not None and max_risk is not None)
-            else "Tümü"
-        )
-        st.metric("Aktif Risk Filtresi", filter_label)
+        parts = []
+        if selected_risk_level is not None:
+            parts.append(risk_level_label.split(" (")[0])
+        if min_risk is not None and max_risk is not None:
+            parts.append(f"{min_risk:.2f}-{max_risk:.2f}")
+        elif selected_risk_level is not None:
+            parts.append(f"{bound_min:.2f}-{bound_max:.2f}")
+        st.metric("Aktif Filtre", " | ".join(parts) if parts else "Tümü")
 
     # --------------------------------------------------------------------------
-    # 5. VERİ TABLOSU GÖSTERİMİ
+    # 6. VERİ TABLOSU VE CSV İNDİRME BUTONU
     # --------------------------------------------------------------------------
     if not items:
         st.info("Seçilen kriterlere uygun müşteri kaydı bulunamadı.")
         return
 
-    # API'den gelen liste sözlüklerini pandas DataFrame'e çeviriyoruz
     df = pd.DataFrame(items)
-
-    # Sadece göstermek istediğimiz kolonları seçip Türkçe başlıklara eşleyelim
     column_labels = {
         "customer_id": "ID",
         "tc_no": "T.C. No",
@@ -142,24 +225,45 @@ def render_overview(client: ChurnApiClient) -> None:
         "is_active_member": "Aktif",
         "risk_percentage": "Risk (%)",
         "predicted_churn": "Churn Riski",
+        "prediction_date": "Tahmin Tarihi",
     }
     available_cols = [col for col in column_labels if col in df.columns]
     display_df = df[available_cols].rename(columns=column_labels)
 
-    # hide_index=True -> sol baştaki 0, 1, 2... pandas satır numaralarını gizler
-    st.dataframe(display_df, use_container_width=True, hide_index=True)
+    # Para, yüzde ve tarih kolonlarını Türkiye biçimine çevir
+    if "Bakiye" in display_df.columns:
+        display_df["Bakiye"] = display_df["Bakiye"].map(format_currency_tr)
+    if "Risk (%)" in display_df.columns:
+        display_df["Risk (%)"] = display_df["Risk (%)"].map(format_percent_tr)
+    if "Tahmin Tarihi" in display_df.columns:
+        display_df["Tahmin Tarihi"] = display_df["Tahmin Tarihi"].map(format_datetime_tr)
+
+    # Excel uyumlu UTF-8 BOM ile CSV indirme butonu
+    csv_bytes = display_df.to_csv(index=False).encode("utf-8-sig")
+    file_prefix = f"{selected_risk_level}_riskli_musteriler" if selected_risk_level else "musteriler"
+    st.download_button(
+        label="📥 Bu Sayfayı CSV Olarak İndir",
+        data=csv_bytes,
+        file_name=f"{file_prefix}_sayfa_{page}.csv",
+        mime="text/csv",
+    )
+
+    st.dataframe(
+        display_df,
+        use_container_width=True,
+        hide_index=True,
+        column_config=get_customer_table_column_config(),
+    )
 
     # --------------------------------------------------------------------------
-    # 6. ALT SAYFALAMA (PAGINATION) BUTONLARI
+    # 7. ALT SAYFALAMA (PAGINATION) BUTONLARI
     # --------------------------------------------------------------------------
     st.divider()
     prev_col, info_col, next_col = st.columns([1, 2, 1])
 
     with prev_col:
-        # İlk sayfadaysak "Önceki Sayfa" butonunu tıklanamaz yap (disabled=True)
         if st.button("← Önceki Sayfa", disabled=(page <= 1), use_container_width=True):
             st.session_state["overview_page"] = max(1, page - 1)
-            # st.rerun(): Yeni sayfa numarasıyla ekranı anında yeniden çizdirir
             st.rerun()
 
     with info_col:
@@ -171,7 +275,6 @@ def render_overview(client: ChurnApiClient) -> None:
         )
 
     with next_col:
-        # Son sayfadaysak "Sonraki Sayfa" butonunu devre dışı bırak
         if st.button(
             "Sonraki Sayfa →",
             disabled=(page >= total_pages),

@@ -146,3 +146,27 @@ class RedisCacheClient:
             f"customer:id:{customer_id}",
             f"customer:tc:{tc_no}",
         )
+
+    def invalidate_all_customers(self) -> int:
+        """
+        Toplu skorlama sonrasında tüm müşteri önbellek anahtarlarını (`customer:*`)
+        SCAN ile bloklamadan parça parça bulup siler. Silinen anahtar sayısını döner.
+        """
+        if self._in_cooldown():
+            return 0
+        deleted_count = 0
+        try:
+            batch: list[str] = []
+            for key in self.client.scan_iter(match="customer:*", count=500):
+                batch.append(key)
+                if len(batch) >= 500:
+                    deleted_count += int(self.client.delete(*batch))
+                    batch.clear()
+            if batch:
+                deleted_count += int(self.client.delete(*batch))
+            logger.info(f"Toplu cache temizliği tamamlandı -> Silinen anahtar: {deleted_count}")
+            return deleted_count
+        except redis.RedisError as exc:
+            self._trigger_cooldown()
+            logger.warning(f"Toplu Redis temizleme hatası (Sistem DB ile devam ediyor): {exc}")
+            return 0

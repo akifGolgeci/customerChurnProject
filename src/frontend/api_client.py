@@ -39,6 +39,31 @@ load_dotenv()
 DEFAULT_API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:5000").rstrip("/")
 
 
+# Backend DTO alan adlarını arayüzde kullanıcıya Türkçe göstermek için eşleme tablosu
+FIELD_LABELS_TR: Dict[str, str] = {
+    "tc_no": "T.C. Kimlik No",
+    "first_name": "Ad",
+    "last_name": "Soyad",
+    "gender": "Cinsiyet",
+    "date_of_birth": "Doğum Tarihi",
+    "city": "Şehir",
+    "credit_score": "Kredi Skoru",
+    "balance": "Hesap Bakiyesi",
+    "tenure": "Çalışma Yılı",
+    "num_of_products": "Ürün Sayısı",
+    "has_credit_card": "Kredi Kartı",
+    "is_active_member": "Aktif Üye",
+    "estimated_salary": "Yıllık Maaş",
+    "age": "Yaş",
+    "page": "Sayfa",
+    "limit": "Sayfa Limiti",
+    "min_risk": "Minimum Risk",
+    "max_risk": "Maksimum Risk",
+    "risk_level": "Risk Seviyesi",
+    "body": "Genel",
+}
+
+
 # @dataclass: Sadece veri tutan sınıflarda __init__, __repr__ gibi tekrar eden
 # metotları Python'ın otomatik üretmesini sağlayan dekoratördür.
 @dataclass
@@ -78,13 +103,17 @@ class ApiResult:
             lines.append("**Beklenmeyen bir API hatası oluştu.**")
 
         # Eğer backend birden fazla alan hatası (ErrorResponseDTO.errors) gönderdiyse
-        # her birini alt alta `- alan_adi: hata mesajı` şeklinde madde işareti yap
+        # her birini alt alta `- Alan Adı: hata mesajı` şeklinde Türkçe madde yap
         if self.field_errors:
             for item in self.field_errors:
                 if isinstance(item, dict):
-                    field_name = item.get("field", "alan")
-                    msg = item.get("message", "Geçersiz değer")
-                    lines.append(f"- `{field_name}`: {msg}")
+                    raw_field = str(item.get("field", "alan"))
+                    field_label = FIELD_LABELS_TR.get(raw_field, raw_field)
+                    msg = str(item.get("message", "Geçersiz değer"))
+                    # Pydantic v2'nin otomatik eklediği "Value error, " ön ekini temizle
+                    if msg.startswith("Value error, "):
+                        msg = msg[len("Value error, "):]
+                    lines.append(f"- **{field_label}:** {msg}")
                 else:
                     # Beklenmedik düz metin gelirse de çökmeden satıra ekle
                     lines.append(f"- {item}")
@@ -233,9 +262,15 @@ class ChurnApiClient:
             params={"tc_no": tc_no, "customer_id": customer_id},
         )
 
-    def get_customer_history(self, customer_id: int) -> ApiResult:
-        """3. GET /api/customers/<id>/history -> Müşterinin geçmiş tahmin zaman çizelgesi."""
-        return self._request("GET", f"/api/customers/{customer_id}/history")
+    def get_customer_history(
+        self, customer_id: int, page: int = 1, limit: int = 10
+    ) -> ApiResult:
+        """3. GET /api/customers/<id>/history -> Müşterinin sayfalanmış tahmin tarihçesi."""
+        return self._request(
+            "GET",
+            f"/api/customers/{customer_id}/history",
+            params={"page": page, "limit": limit},
+        )
 
     def get_risky_customers(self, page: int = 1, limit: int = 50) -> ApiResult:
         """4. GET /api/customers/risky -> Model eşiği üzerindeki riskli müşteriler (sayfalamalı)."""
@@ -251,8 +286,9 @@ class ChurnApiClient:
         limit: int = 50,
         min_risk: Optional[float] = None,
         max_risk: Optional[float] = None,
+        risk_level: Optional[str] = None,
     ) -> ApiResult:
-        """5. GET /api/customers -> Sayfalanmış tüm müşteriler (+ opsiyonel min_risk / max_risk filtresi)."""
+        """5. GET /api/customers -> Sayfalanmış tüm müşteriler (+ risk seviyesi ve risk aralığı filtresi)."""
         return self._request(
             "GET",
             "/api/customers",
@@ -261,6 +297,7 @@ class ChurnApiClient:
                 "limit": limit,
                 "min_risk": min_risk,
                 "max_risk": max_risk,
+                "risk_level": risk_level,
             },
         )
 
@@ -279,3 +316,11 @@ class ChurnApiClient:
     def simulate_prediction(self, payload: Dict[str, Any]) -> ApiResult:
         """9. POST /api/predict -> DB'ye kaydetmeden canlı What-If churn simülasyonu yapar."""
         return self._request("POST", "/api/predict", json_body=payload)
+
+    def rescore_customer(self, customer_id: int) -> ApiResult:
+        """10. POST /api/customers/<id>/predict -> Tekil müşteriyi güncel verisiyle yeniden skorlar."""
+        return self._request("POST", f"/api/customers/{customer_id}/predict")
+
+    def rescore_all_customers(self) -> ApiResult:
+        """11. POST /api/customers/predict-all -> Tüm müşterileri toplu olarak yeniden skorlar (30 sn timeout)."""
+        return self._request("POST", "/api/customers/predict-all", timeout=30.0)

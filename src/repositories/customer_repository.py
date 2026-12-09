@@ -92,9 +92,17 @@ class CustomerRepository:
             logger.error(f"ID ile müşteri okuma hatası: {exc}")
             raise DatabaseOperationError()
 
-    def get_prediction_history(self, customer_id: int) -> List[Dict]:
-        """Belirli bir müşteriye ait TÜM geçmiş tahmin kayıtlarını en yeniden en eskiye döndürür."""
-        query = text("""
+    def get_prediction_history(
+        self, customer_id: int, page: int = 1, limit: int = 10
+    ) -> Tuple[List[Dict], int]:
+        """Belirli bir müşteriye ait geçmiş tahmin kayıtlarını sayfalamalı (en yeniden en eskiye) döndürür."""
+        offset = (page - 1) * limit
+        count_query = text("""
+            SELECT COUNT(*)
+            FROM churn_predictions
+            WHERE customer_id = :customer_id;
+        """)
+        data_query = text("""
             SELECT
                 prediction_id,
                 predicted_churn,
@@ -103,12 +111,17 @@ class CustomerRepository:
                 prediction_date::TEXT AS prediction_date
             FROM churn_predictions
             WHERE customer_id = :customer_id
-            ORDER BY prediction_date DESC, prediction_id DESC;
+            ORDER BY prediction_date DESC, prediction_id DESC
+            LIMIT :limit OFFSET :offset;
         """)
         try:
             with self.engine.connect() as conn:
-                rows = conn.execute(query, {"customer_id": customer_id}).mappings().all()
-                return [dict(r) for r in rows]
+                total_count = conn.execute(count_query, {"customer_id": customer_id}).scalar() or 0
+                rows = conn.execute(
+                    data_query,
+                    {"customer_id": customer_id, "limit": limit, "offset": offset},
+                ).mappings().all()
+                return [dict(r) for r in rows], int(total_count)
         except SQLAlchemyError as exc:
             logger.error(f"Tahmin tarihçesi okuma hatası: {exc}")
             raise DatabaseOperationError()
@@ -179,15 +192,17 @@ class CustomerRepository:
         limit: int = 50,
         min_risk: Optional[float] = None,
         max_risk: Optional[float] = None,
+        risk_level: Optional[str] = None,
+        risk_threshold: Optional[float] = None,
     ) -> Tuple[List[Dict], int]:
         """
         Tüm müşterileri ve varsa en son tarihli churn tahminlerini sayfalamalı (Paging) döndürür.
-        Opsiyonel olarak min_risk / max_risk (0.0 - 1.0) risk olasılığı aralığı ile filtrelenebilir.
+        Opsiyonel olarak risk_level ('low'/'medium'/'high') ve min_risk / max_risk aralığı birlikte uygulanabilir.
         """
         offset = (page - 1) * limit
 
         # Risk filtresi yoksa önce 50 müşteriyi çekip sadece onlar için LATERAL JOIN çalıştır (maksimum hız)
-        if min_risk is None and max_risk is None:
+        if min_risk is None and max_risk is None and risk_level is None:
             count_query = text("SELECT COUNT(*) FROM customers;")
             data_query = text("""
                 WITH paged_customers AS (
@@ -230,9 +245,20 @@ class CustomerRepository:
                 logger.error(f"Sayfalamalı tüm müşteriler listesi hatası: {exc}")
                 raise DatabaseOperationError()
 
-        # Risk aralığı filtresi girilmişse: en son tahmin üzerinden aralık filtresi uygula
+        # Risk seviyesi ve/veya risk aralığı girilmişse: en son tahmin üzerinden koşulları AND ile birleştir
         conditions = []
         filter_params = {}
+        if risk_level == "high":
+            threshold_val = float(risk_threshold if risk_threshold is not None else 0.5)
+            conditions.append("p.churn_probability >= :risk_threshold")
+            filter_params["risk_threshold"] = threshold_val
+        elif risk_level == "medium":
+            threshold_val = float(risk_threshold if risk_threshold is not None else 0.5)
+            conditions.append("p.churn_probability >= 0.35 AND p.churn_probability < :risk_threshold")
+            filter_params["risk_threshold"] = threshold_val
+        elif risk_level == "low":
+            conditions.append("p.churn_probability < 0.35")
+
         if min_risk is not None:
             conditions.append("p.churn_probability >= :min_risk")
             filter_params["min_risk"] = min_risk
@@ -413,4 +439,61 @@ class CustomerRepository:
                 return dict(row) if row else None
         except SQLAlchemyError as exc:
             logger.error(f"Müşteri silme hatası (ID: {customer_id}): {exc}")
+            raise DatabaseOperationError()
+
+    def insert_prediction(self, customer_id: int, prediction_data: Dict) -> None:
+        """Müşteri bilgileri değişmeden (isteğe bağlı) yeni tahmin satırını tarihçeye ekler."""
+        insert_sql = text("""
+            INSERT INTO churn_predictions (customer_id, predicted_churn, churn_probability, model_version)
+            VALUES (:customer_id, :predicted_churn, :churn_probability, :model_version);
+        """)
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(insert_sql, {**prediction_data, "customer_id": customer_id})
+            logger.info(f"İsteğe bağlı yeni tahmin kaydedildi -> Müşteri ID: {customer_id}")
+        except SQLAlchemyError as exc:
+            logger.error(f"Tahmin kaydetme hatası (ID: {customer_id}): {exc}")
+            raise DatabaseOperationError()
+
+    def get_all_customers_for_scoring(self) -> List[Dict]:
+        """Toplu ML skorlama için tüm müşterilerin model girdi sütunlarını getirir."""
+        query = text("""
+            SELECT
+                c.customer_id,
+                c.gender,
+                c.city,
+                EXTRACT(YEAR FROM AGE(CURRENT_DATE, c.date_of_birth))::INT AS age,
+                a.credit_score,
+                a.balance::FLOAT AS balance,
+                a.tenure,
+                a.num_of_products,
+                a.is_active_member,
+                a.estimated_salary::FLOAT AS estimated_salary
+            FROM customers c
+            JOIN customer_accounts a ON c.customer_id = a.customer_id
+            ORDER BY c.customer_id ASC;
+        """)
+        try:
+            with self.engine.connect() as conn:
+                rows = conn.execute(query).mappings().all()
+                return [dict(r) for r in rows]
+        except SQLAlchemyError as exc:
+            logger.error(f"Toplu skorlama verisi okuma hatası: {exc}")
+            raise DatabaseOperationError()
+
+    def bulk_insert_predictions(self, predictions: List[Dict]) -> int:
+        """Toplu skorlanan tüm müşterilerin tahminlerini tek ACID transaction'da ekler."""
+        if not predictions:
+            return 0
+        insert_sql = text("""
+            INSERT INTO churn_predictions (customer_id, predicted_churn, churn_probability, model_version)
+            VALUES (:customer_id, :predicted_churn, :churn_probability, :model_version);
+        """)
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(insert_sql, predictions)
+            logger.info(f"Toplu tahmin kaydı tamamlandı -> Eklenen satır: {len(predictions)}")
+            return len(predictions)
+        except SQLAlchemyError as exc:
+            logger.error(f"Toplu tahmin yazma hatası: {exc}")
             raise DatabaseOperationError()

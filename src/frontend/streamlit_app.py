@@ -14,7 +14,7 @@
 STREAMLIT ANA GİRİŞ NOKTASI (frontend/streamlit_app.py)
 ==============================================================================
 Uygulamayı başlatan ana dosyadır. Terminalde şu komutla çalıştırılır:
-    .venv\\Scripts\\streamlit.exe run frontend\\streamlit_app.py
+    .venv\\Scripts\\streamlit.exe run src\\frontend\\streamlit_app.py
 
 Streamlit Nasıl Çalışır? (En Önemli Temel Kural)
 - HTML/CSS/JS yazmadan sadece Python komutlarıyla web arayüzü üretir.
@@ -36,19 +36,23 @@ import streamlit as st      # Web arayüzü bileşenlerini (st.title, st.button 
 # ------------------------------------------------------------------------------
 # PROJE KÖK DİZİNİ (sys.path) KORUMASI
 # ------------------------------------------------------------------------------
-# `streamlit run frontend/streamlit_app.py` çalıştırıldığında Python bazen
-# sadece `frontend/` klasörünü arama yoluna ekler ve `from frontend.api_client...`
-# satırında `ModuleNotFoundError: No module named 'frontend'` hatası verebilir.
-# Path(__file__).resolve() -> bu dosyanın tam yolu (proje_ml_db/frontend/streamlit_app.py)
-# .parent                  -> frontend/ klasörü
-# .parent.parent           -> proje_ml_db/ (proje kök dizini)
+# `streamlit run src/frontend/streamlit_app.py` çalıştırıldığında Python bazen
+# sadece `src/frontend/` klasörünü arama yoluna ekler ve `from src.frontend...`
+# satırında `ModuleNotFoundError: No module named 'src'` hatası verebilir.
+# Path(__file__).resolve() -> bu dosyanın tam yolu (proje_ml_db/src/frontend/streamlit_app.py)
+# .parent                  -> src/frontend/ klasörü
+# .parent.parent           -> src/ klasörü
+# .parent.parent.parent    -> proje_ml_db/ (proje kök dizini)
 # Proje kökünü sys.path'in 0. sırasına ekleyerek importların her yerden çalışmasını sağlarız.
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from frontend.api_client import ChurnApiClient
-from frontend.views.overview import render_overview
+from src.frontend.api_client import ChurnApiClient
+from src.frontend.views.lookup import render_lookup
+from src.frontend.views.management import render_management
+from src.frontend.views.overview import render_overview
+from src.frontend.views.simulation import render_simulation
 
 # ------------------------------------------------------------------------------
 # STREAMLIT SAYFA YAPILANDIRMASI (İlk Çalışacak Görsel Komut)
@@ -60,6 +64,20 @@ st.set_page_config(
     page_icon="🏦",                           # Tarayıcı sekmesi ikonu (favicon)
     layout="wide",                            # "centered" (dar) yerine tam geniş ekran düzeni
     initial_sidebar_state="expanded",         # Sayfa açılışında sol menüyü açık başlat
+)
+
+# KPI (st.metric) kartlarındaki uzun yazıların "..." ile kesilmesini önleyen genel stil
+st.markdown(
+    """
+    <style>
+    [data-testid="stMetricValue"] {
+        font-size: 1.55rem !important;
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 
@@ -181,7 +199,6 @@ def _render_sidebar(client: ChurnApiClient) -> str:
             options=[
                 "Müşteri Listesi",
                 "Müşteri 360° & Tarihçe",
-                "Riskli Müşteriler",
                 "Müşteri Yönetimi (CRUD)",
                 "Canlı Churn Simülasyonu",
             ],
@@ -205,17 +222,11 @@ def main() -> None:
     if selected_page == "Müşteri Listesi":
         render_overview(client)
     elif selected_page == "Müşteri 360° & Tarihçe":
-        st.header("Müşteri 360° & Tahmin Tarihçesi")
-        st.info("Bu ekran Adım 3 içinde eklenecektir (GET /api/customers/lookup & /history).")
-    elif selected_page == "Riskli Müşteriler":
-        st.header("Riskli Müşteriler Takip Listesi")
-        st.info("Bu ekran Adım 3 içinde eklenecektir (GET /api/customers/risky + CSV).")
+        render_lookup(client)
     elif selected_page == "Müşteri Yönetimi (CRUD)":
-        st.header("Müşteri Yönetimi (Ekle / Güncelle / Sil)")
-        st.info("Bu ekran Adım 4 içinde eklenecektir (POST / PUT / DELETE /api/customers).")
+        render_management(client)
     elif selected_page == "Canlı Churn Simülasyonu":
-        st.header("Canlı Churn Simülasyonu (What-If)")
-        st.info("Bu ekran Adım 4 içinde eklenecektir (POST /api/predict + Plotly Gauge).")
+        render_simulation(client)
 
 
 # Bu dosya Python tarafından doğrudan çalıştırıldığında main() fonksiyonunu başlatır

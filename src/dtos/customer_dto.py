@@ -58,12 +58,12 @@ class CustomerCreateRequestDTO(BaseModel):
     @field_validator("first_name")
     @classmethod
     def validate_first_name(cls, value: str) -> str:
-        return validate_person_name(value, "Ad (first_name)")
+        return validate_person_name(value, "Ad")
 
     @field_validator("last_name")
     @classmethod
     def validate_last_name(cls, value: str) -> str:
-        return validate_person_name(value, "Soyad (last_name)")
+        return validate_person_name(value, "Soyad")
 
     @field_validator("gender", mode="before")
     @classmethod
@@ -133,7 +133,7 @@ class CustomerUpdateRequestDTO(BaseModel):
         2. Herhangi bir alanın açıkça 'null' olarak gönderilmesini ({"balance": null}) yasaklar.
         """
         if not self.model_fields_set:
-            raise ValueError("Güncelleme için en az bir alan (balance, credit_score, is_active_member vb.) gönderilmelidir.")
+            raise ValueError("Güncelleme için en az bir alan (bakiye, kredi skoru, aktiflik durumu vb.) gönderilmelidir.")
 
         null_fields = [
             field_name for field_name in self.model_fields_set
@@ -154,19 +154,31 @@ class RiskyCustomersQueryDTO(BaseModel):
 
 
 class CustomerListQueryDTO(BaseModel):
-    """GET /api/customers -> Sayfalama ve risk aralığı parametrelerini toplu doğrulayan DTO."""
+    """GET /api/customers -> Sayfalama, risk seviyesi ve risk aralığı parametrelerini toplu doğrulayan DTO."""
     model_config = ConfigDict(extra="forbid")
 
     page: int = Field(default=1, ge=1, description="Sayfa numarası (en az 1)")
     limit: int = Field(default=50, ge=1, le=100, description="Sayfa başına kayıt sayısı (1 - 100)")
     min_risk: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Minimum risk (0.0 - 1.0)")
     max_risk: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Maksimum risk (0.0 - 1.0)")
+    risk_level: Optional[Literal["low", "medium", "high"]] = Field(
+        default=None,
+        description="Opsiyonel risk seviyesi filtresi ('low', 'medium', 'high')",
+    )
+
+    @field_validator("risk_level", mode="before")
+    @classmethod
+    def normalize_risk_level(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            return cleaned if cleaned else None
+        return value
 
     @model_validator(mode="after")
     def validate_risk_bounds(self):
         """min_risk değerinin max_risk değerini aşmamasını sağlar."""
         if self.min_risk is not None and self.max_risk is not None and self.min_risk > self.max_risk:
-            raise ValueError("'min_risk' değeri 'max_risk' değerinden büyük olamaz.")
+            raise ValueError("Minimum risk değeri maksimum risk değerinden büyük olamaz.")
         return self
 
 

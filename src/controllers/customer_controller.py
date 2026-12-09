@@ -17,7 +17,10 @@ from src.dtos.customer_dto import (
     CustomerUpdateRequestDTO,
     RiskyCustomersQueryDTO,
 )
-from src.dtos.prediction_dto import PredictSimulationRequestDTO
+from src.dtos.prediction_dto import (
+    PredictSimulationRequestDTO,
+    PredictionHistoryQueryDTO,
+)
 from src.validations.validators import TC_NO_PATTERN
 from src.exceptions.exceptions import BusinessValidationError
 from src.repositories.customer_repository import CustomerRepository
@@ -110,6 +113,11 @@ def create_customer_blueprint(
                 "xgboost_model": ml_ok,
                 "redis_cache": redis_ok,
             },
+            # Frontend ve istemcilerin modelin gerçek risk eşiklerini dinamik okuması için
+            "risk_thresholds": {
+                "medium_min": 0.35,
+                "high_min": round(churn_service.threshold, 4),
+            },
         }), http_code
 
     # 2. TEKİL MÜŞTERİ SORGULAMA (T.C. No veya Müşteri ID ile)
@@ -123,7 +131,7 @@ def create_customer_blueprint(
 
         if tc_no and id_str:
             raise BusinessValidationError(
-                "Lütfen 'tc_no' veya 'customer_id' parametrelerinden yalnızca birini gönderin."
+                "Lütfen T.C. Kimlik No veya Müşteri ID alanlarından yalnızca birini gönderin."
             )
 
         if tc_no is not None and not TC_NO_PATTERN.match(tc_no):
@@ -134,16 +142,19 @@ def create_customer_blueprint(
         customer_id = None
         if id_str is not None:
             if not id_str.isdigit() or int(id_str) < 1:
-                raise BusinessValidationError("'customer_id' parametresi pozitif bir tam sayı olmalıdır.")
+                raise BusinessValidationError("Müşteri ID pozitif bir tam sayı olmalıdır.")
             customer_id = int(id_str)
 
         response_dto = customer_service.lookup_customer(tc_no=tc_no, customer_id=customer_id)
         return jsonify(response_dto.model_dump()), 200
 
-    # 3. MÜŞTERİNİN GEÇMİŞ TAHMİN TARİHÇESİ (Timeline)
+    # 3. MÜŞTERİNİN GEÇMİŞ TAHMİN TARİHÇESİ (Timeline + Paging)
     @api_bp.route("/customers/<int:customer_id>/history", methods=["GET"])
     def get_customer_history(customer_id: int):
-        response_dto = customer_service.get_prediction_history(customer_id)
+        query_dto = PredictionHistoryQueryDTO(**_extract_query_dict("page", "limit"))
+        response_dto = customer_service.get_prediction_history(
+            customer_id, page=query_dto.page, limit=query_dto.limit
+        )
         return jsonify(response_dto.model_dump()), 200
 
     # 4. TOPLU RİSKLİ MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging - Varsayılan: 50 kayıt)
@@ -155,17 +166,18 @@ def create_customer_blueprint(
         )
         return jsonify(response_dto.model_dump()), 200
 
-    # 4B. TÜM MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging + Opsiyonel Risk Aralığı Filtresi)
+    # 4B. TÜM MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging + Risk Seviyesi + Risk Aralığı Filtresi)
     @api_bp.route("/customers", methods=["GET"])
     def get_all_customers():
         query_dto = CustomerListQueryDTO(
-            **_extract_query_dict("page", "limit", "min_risk", "max_risk")
+            **_extract_query_dict("page", "limit", "min_risk", "max_risk", "risk_level")
         )
         response_dto = customer_service.get_all_customers(
             page=query_dto.page,
             limit=query_dto.limit,
             min_risk=query_dto.min_risk,
             max_risk=query_dto.max_risk,
+            risk_level=query_dto.risk_level,
         )
         return jsonify(response_dto.model_dump()), 200
 
@@ -198,6 +210,18 @@ def create_customer_blueprint(
         payload = _get_valid_json_body()
         request_dto = PredictSimulationRequestDTO(**payload)
         response_dto = churn_service.simulate_with_chart_data(request_dto)
+        return jsonify(response_dto.model_dump()), 200
+
+    # 9. TEKİL MÜŞTERİ İÇİN İSTEĞE BAĞLI YENİDEN SKORLAMA
+    @api_bp.route("/customers/<int:customer_id>/predict", methods=["POST"])
+    def rescore_customer(customer_id: int):
+        response_dto = customer_service.rescore_customer(customer_id)
+        return jsonify(response_dto.model_dump()), 200
+
+    # 10. TÜM MÜŞTERİLER İÇİN TOPLU YENİDEN SKORLAMA
+    @api_bp.route("/customers/predict-all", methods=["POST"])
+    def rescore_all_customers():
+        response_dto = customer_service.rescore_all_customers()
         return jsonify(response_dto.model_dump()), 200
 
     return api_bp

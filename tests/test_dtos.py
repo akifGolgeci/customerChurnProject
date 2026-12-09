@@ -168,6 +168,21 @@ class TestControllerAndChurnService(unittest.TestCase):
         error_fields = {item["field"] for item in body["errors"]}
         self.assertEqual(error_fields, {"page", "limit", "min_risk"})
 
+    def test_all_customers_rejects_invalid_risk_level(self):
+        resp = self.client.get("/api/customers?risk_level=critical")
+        self.assertEqual(resp.status_code, 400)
+        body = resp.get_json()
+        self.assertEqual(body["error_code"], "VALIDATION_ERROR")
+        self.assertEqual(body["errors"][0]["field"], "risk_level")
+
+    def test_history_rejects_invalid_pagination_params(self):
+        resp = self.client.get("/api/customers/1/history?page=0&limit=500")
+        self.assertEqual(resp.status_code, 400)
+        body = resp.get_json()
+        self.assertEqual(body["error_code"], "VALIDATION_ERROR")
+        error_fields = {item["field"] for item in body["errors"]}
+        self.assertEqual(error_fields, {"page", "limit"})
+
     def test_lookup_rejects_invalid_tc_and_dual_params(self):
         resp_invalid = self.client.get("/api/customers/lookup?tc_no=123")
         self.assertEqual(resp_invalid.status_code, 400)
@@ -302,6 +317,77 @@ class TestCustomerServiceMocked(unittest.TestCase):
         repo.update_customer_and_insert_prediction.assert_called_once()
         cache.invalidate_customer.assert_called_once_with(customer_id=1, tc_no="48291038472")
         self.assertTrue(result.customer.latest_prediction.predicted_churn)
+
+    def test_rescore_customer_inserts_prediction_and_invalidates_cache(self):
+        repo = MagicMock()
+        cache = MagicMock()
+        churn = MagicMock()
+        churn.classify_risk_level.return_value = "Yüksek Risk"
+        churn.predict_for_customer.return_value = {
+            "predicted_churn": True,
+            "churn_probability": 0.78,
+            "risk_percentage": 78.0,
+            "risk_level": "Yüksek Risk",
+            "model_version": "XGBoost_Advanced_F1_Maximized_v4.0",
+        }
+
+        updated_row = {**self._sample_row(), "predicted_churn": True, "churn_probability": 0.78}
+        repo.get_customer_by_id.side_effect = [self._sample_row(), updated_row]
+
+        service = CustomerService(repo, cache, churn)
+        result = service.rescore_customer(1)
+
+        churn.predict_for_customer.assert_called_once()
+        repo.insert_prediction.assert_called_once()
+        cache.invalidate_customer.assert_called_once_with(customer_id=1, tc_no="48291038472")
+        self.assertEqual(result.customer.latest_prediction.churn_probability, 0.78)
+
+    def test_rescore_all_customers_batch_inserts_and_invalidates_all_cache(self):
+        repo = MagicMock()
+        cache = MagicMock()
+        churn = MagicMock()
+
+        repo.get_all_customers_for_scoring.return_value = [
+            {
+                "customer_id": 1,
+                "gender": "Male",
+                "city": "İstanbul",
+                "age": 36,
+                "credit_score": 700,
+                "balance": 50000.0,
+                "tenure": 4,
+                "num_of_products": 2,
+                "is_active_member": True,
+                "estimated_salary": 80000.0,
+            },
+            {
+                "customer_id": 2,
+                "gender": "Female",
+                "city": "Ankara",
+                "age": 48,
+                "credit_score": 590,
+                "balance": 120000.0,
+                "tenure": 3,
+                "num_of_products": 3,
+                "is_active_member": False,
+                "estimated_salary": 90000.0,
+            },
+        ]
+        churn.predict_batch.return_value = [
+            {"customer_id": 1, "predicted_churn": False, "churn_probability": 0.12, "model_version": "v4.0"},
+            {"customer_id": 2, "predicted_churn": True, "churn_probability": 0.85, "model_version": "v4.0"},
+        ]
+        repo.bulk_insert_predictions.return_value = 2
+        cache.invalidate_all_customers.return_value = 5
+
+        service = CustomerService(repo, cache, churn)
+        result = service.rescore_all_customers()
+
+        churn.predict_batch.assert_called_once()
+        repo.bulk_insert_predictions.assert_called_once()
+        cache.invalidate_all_customers.assert_called_once()
+        self.assertEqual(result.total_scored, 2)
+        self.assertEqual(result.risky_count, 1)
 
 
 if __name__ == "__main__":

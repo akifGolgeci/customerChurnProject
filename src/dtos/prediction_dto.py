@@ -85,6 +85,14 @@ class PredictSimulationResponseDTO(BaseModel):
     risk_factors: List[RiskFactorDTO]       # Frontend'de çubuk grafik çizmek için faktör listesi
 
 
+class PredictionHistoryQueryDTO(BaseModel):
+    """GET /api/customers/<id>/history -> Tarihçe sayfalama parametrelerini doğrulayan DTO."""
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(default=1, ge=1, description="Sayfa numarası (en az 1)")
+    limit: int = Field(default=10, ge=1, le=100, description="Sayfa başına kayıt sayısı (1 - 100)")
+
+
 class PredictionHistoryItemDTO(BaseModel):
     """Müşterinin geçmiş tahmin listesindeki tek bir zaman satırı."""
     prediction_id: int
@@ -96,11 +104,14 @@ class PredictionHistoryItemDTO(BaseModel):
 
 
 class PredictionHistoryResponseDTO(BaseModel):
-    """GET /api/customers/<id>/history -> Müşterinin tüm geçmiş tahmin zaman çizelgesi."""
+    """GET /api/customers/<id>/history -> Müşterinin sayfalanmış geçmiş tahmin zaman çizelgesi."""
     customer_id: int
     tc_no: str
     full_name: str
+    page: int = 1
+    limit: int = 10
     total_records: int
+    total_pages: int = 1
     history: List[PredictionHistoryItemDTO]
 
 
@@ -127,3 +138,12 @@ class PaginatedRiskyCustomersResponseDTO(BaseModel):
     total_count: int                        # Veritabanındaki toplam riskli müşteri sayısı
     total_pages: int                        # Toplam sayfa sayısı
     items: List[RiskyCustomerItemDTO]       # O sayfadaki müşteriler
+
+
+class BatchPredictionResponseDTO(BaseModel):
+    """POST /api/customers/predict-all -> Tüm müşteriler için toplu yeniden skorlama cevabı."""
+    message: str
+    total_scored: int                       # Yeniden skorlanan toplam müşteri sayısı
+    risky_count: int                        # Eşik değerinin üzerinde çıkan riskli müşteri sayısı
+    model_version: str                      # Skorlamayı yapan modelin versiyonu
+    duration_seconds: float                 # Toplam işlem süresi (saniye)

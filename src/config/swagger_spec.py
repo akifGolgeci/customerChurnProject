@@ -40,6 +40,7 @@ from src.dtos.customer_dto import (
 )
 from src.dtos.error_dto import ErrorResponseDTO
 from src.dtos.prediction_dto import (
+    BatchPredictionResponseDTO,
     PaginatedRiskyCustomersResponseDTO,
     PredictSimulationRequestDTO,
     PredictSimulationResponseDTO,
@@ -73,6 +74,7 @@ def build_openapi_spec() -> Dict:
         PredictSimulationResponseDTO,
         PredictionHistoryResponseDTO,
         PaginatedRiskyCustomersResponseDTO,
+        BatchPredictionResponseDTO,
         ErrorResponseDTO,
     ]
 
@@ -122,9 +124,11 @@ def build_openapi_spec() -> Dict:
             "/api/customers/{customer_id}/history": {
                 "get": {
                     "tags": ["Müşteri İşlemleri"],
-                    "summary": "Müşterinin Geçmiş Churn Tahmin Tarihçesi",
+                    "summary": "Müşterinin Geçmiş Churn Tahmin Tarihçesi (Sayfalamalı)",
                     "parameters": [
                         {"name": "customer_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                        {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 10}},
                     ],
                     "responses": {
                         "200": {
@@ -158,6 +162,7 @@ def build_openapi_spec() -> Dict:
                     "parameters": [
                         {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                        {"name": "risk_level", "in": "query", "required": False, "schema": {"type": "string", "enum": ["low", "medium", "high"]}, "description": "Opsiyonel risk seviyesi ('low', 'medium', 'high')"},
                         {"name": "min_risk", "in": "query", "required": False, "schema": {"type": "number"}, "description": "Opsiyonel minimum risk olasılığı (0.0 - 1.0)"},
                         {"name": "max_risk", "in": "query", "required": False, "schema": {"type": "number"}, "description": "Opsiyonel maksimum risk olasılığı (0.0 - 1.0)"},
                     ],
@@ -267,6 +272,34 @@ def build_openapi_spec() -> Dict:
                         "200": {
                             "description": "Anlık olasılık, risk seviyesi, tavsiye ve grafik faktörleri",
                             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PredictSimulationResponseDTO"}}},
+                        }
+                    },
+                }
+            },
+            "/api/customers/{customer_id}/predict": {
+                "post": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Tekil Müşteri İçin İsteğe Bağlı Yeniden Skorlama (Tarihçeye Ekler + Cache Temizler)",
+                    "parameters": [
+                        {"name": "customer_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Yeni tahmin üretildi ve tarihçeye eklendi",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CustomerUpdateResponseDTO"}}},
+                        },
+                        "404": {"description": "Müşteri bulunamadı"},
+                    },
+                }
+            },
+            "/api/customers/predict-all": {
+                "post": {
+                    "tags": ["Müşteri İşlemleri"],
+                    "summary": "Tüm Müşteriler İçin Toplu Churn Yeniden Skorlama (Batch Scoring)",
+                    "responses": {
+                        "200": {
+                            "description": "Tüm müşteriler yeniden skorlandı ve önbellek temizlendi",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchPredictionResponseDTO"}}},
                         }
                     },
                 }

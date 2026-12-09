@@ -152,6 +152,31 @@ class ChurnService:
             "model_version": MODEL_VERSION,
         }
 
+    def predict_batch(self, customers_df: pd.DataFrame) -> List[Dict]:
+        """
+        Birden fazla müşteri kaydını (ör. tüm veritabanı) tek seferde vektörel
+        olarak skorlar. Toplu skorlama (POST /api/customers/predict-all) için kullanılır.
+        """
+        if not self.is_ready():
+            raise ModelNotLoadedError()
+        if customers_df.empty:
+            return []
+
+        # Eğitimdeki ile aynı features.py boru hattından toplu geçir (Sıfır Train-Serving Skew)
+        X = apply_feature_engineering(customers_df)
+        probs = self.pipeline.predict_proba(X)[:, 1]
+
+        results: List[Dict] = []
+        for cid, prob in zip(customers_df["customer_id"].tolist(), probs):
+            prob_float = float(prob)
+            results.append({
+                "customer_id": int(cid),
+                "predicted_churn": bool(prob_float >= self.threshold),
+                "churn_probability": round(prob_float, 4),
+                "model_version": MODEL_VERSION,
+            })
+        return results
+
     def simulate_with_chart_data(self, dto: PredictSimulationRequestDTO) -> PredictSimulationResponseDTO:
         """
         POST /api/predict (Canlı Simülasyon):
@@ -215,7 +240,7 @@ class ChurnService:
             ),
             RiskFactorDTO(
                 factor="Hesap Bakiyesi",
-                value=f"{dto.balance:,.2f} TL",
+                value=f"{dto.balance:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".") + " TL",
                 impact_score=balance_impact,
                 status="Risk Artırıcı" if dto.balance == 0 else "Güvenli",
             ),
