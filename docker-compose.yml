@@ -1,0 +1,121 @@
+# ==============================================================================
+# DOCKER COMPOSE ORKESTRASYONU (docker-compose.yml)
+# ==============================================================================
+# Tüm sistemi tek komutla (`docker compose up --build`) ayağa kaldırır:
+#   1. postgres : 3NF ilişkisel veritabanı (kalıcı disk hacmi ile)
+#   2. redis    : Bellek içi önbellek (cache)
+#   3. backend  : Flask + Gunicorn REST API (:5000) & Swagger UI (/apidocs)
+#   4. frontend : Streamlit kullanıcı arayüzü (:8501)
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. VERİTABANI SERVİSİ (PostgreSQL 16)
+  # ----------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: churn_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-12345}
+      POSTGRES_DB: ${DB_NAME:-churn_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      # Konteyner silinse bile veritabanı kayıtlarının korunması için kalıcı volume
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-churn_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - churn_network
+
+  # ----------------------------------------------------------------------------
+  # 2. ÖNBELLEK SERVİSİ (Redis 7)
+  # ----------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: churn_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - churn_network
+
+  # ----------------------------------------------------------------------------
+  # 3. BACKEND REST API SERVİSİ (Flask + Gunicorn + XGBoost)
+  # ----------------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend
+    container_name: churn_backend
+    restart: unless-stopped
+    # PostgreSQL ve Redis tamamen sağlıklı (healthy) olmadan backend başlatılmaz
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      # Docker iç ağında servislere `localhost` yerine servis adlarıyla bağlanılır
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-12345}
+      DB_NAME: ${DB_NAME:-churn_db}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-300}
+      API_HOST: 0.0.0.0
+      API_PORT: 5000
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-churn-docker-gizli-anahtari-en-az-32-karakter-9f4c2a8b}
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-60}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501,http://127.0.0.1:8501}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin123!}
+      DEFAULT_ANALYST_PASSWORD: ${DEFAULT_ANALYST_PASSWORD:-Analyst123!}
+    ports:
+      - "5000:5000"
+    networks:
+      - churn_network
+
+  # ----------------------------------------------------------------------------
+  # 4. FRONTEND KULLANICI ARAYÜZÜ SERVİSİ (Streamlit)
+  # ----------------------------------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: frontend
+    container_name: churn_frontend
+    restart: unless-stopped
+    # Backend `/api/health` üzerinden UP/DEGRADED olana kadar frontend bekler
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      # Streamlit konteyneri Docker iç ağı üzerinden backend servisiyle konuşur
+      API_BASE_URL: http://backend:5000
+    ports:
+      - "8501:8501"
+    networks:
+      - churn_network
+
+# Servislerin birbirini isimle bulabilmesi için izole bridge ağı
+networks:
+  churn_network:
+    driver: bridge
+
+# PostgreSQL verilerinin konteyner yeniden başlatsa bile kaybolmamasını sağlar
+volumes:
+  postgres_data:

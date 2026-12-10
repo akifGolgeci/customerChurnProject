@@ -1,0 +1,34 @@
+# ==============================================================================
+# DOCKER BUILD HARİÇ TUTMA LİSTESİ (.dockerignore)
+# ==============================================================================
+# `docker build` çalışırken gereksiz veya zararlı dosyaların imaj içine
+# kopyalanmasını engeller (build hızlanır, imaj küçülür, sırlar korunur).
+# ==============================================================================
+
+# Lokal Windows/Linux sanal ortamları (imaj içine asla kopyalanmamalı!)
+.venv/
+venv/
+ENV/
+env/
+
+# Git geçmişi ve IDE ayarları
+.git/
+.gitignore
+.idea/
+.vscode/
+
+# Python önbellek ve derlenmiş dosyalar
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Gizli ortam değişkenleri (.env yerine docker-compose environment kullanılır)
+.env
+
+# Geçici çıktılar, testler ve işletim sistemi dosyaları
+*.log
+*.csv
+tests/
+.DS_Store
+Thumbs.db
