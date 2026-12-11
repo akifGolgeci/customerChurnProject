@@ -22,6 +22,7 @@ from datetime import date
 import streamlit as st
 
 from src.frontend.api_client import ChurnApiClient
+from src.frontend.auth_state import handle_api_error, is_admin
 from src.frontend.formatters import TR_TO_GENDER, format_gender, format_percent_tr
 
 
@@ -86,7 +87,7 @@ def _render_create_tab(client: ChurnApiClient) -> None:
 
         if not result.ok or not result.data:
             # Backend'den gelen çoklu DTO hatalarını (ErrorResponseDTO.errors) madde madde bas
-            st.error(result.format_error_markdown())
+            handle_api_error(result)
             return
 
         customer = result.data.get("customer", {})
@@ -124,7 +125,7 @@ def _render_update_tab(client: ChurnApiClient) -> None:
             lookup_result = client.lookup_customer(customer_id=int(target_id))
         if not lookup_result.ok or not lookup_result.data:
             st.session_state["mgmt_edit_customer"] = None
-            st.error(lookup_result.format_error_markdown())
+            handle_api_error(lookup_result)
             return
         st.session_state["mgmt_edit_customer"] = lookup_result.data
 
@@ -214,7 +215,7 @@ def _render_update_tab(client: ChurnApiClient) -> None:
             update_result = client.update_customer(customer_id, payload)
 
         if not update_result.ok or not update_result.data:
-            st.error(update_result.format_error_markdown())
+            handle_api_error(update_result)
             return
 
         updated_customer = update_result.data.get("customer", {})
@@ -264,7 +265,7 @@ def _render_delete_tab(client: ChurnApiClient) -> None:
             result = client.delete_customer(int(delete_id))
 
         if not result.ok or not result.data:
-            st.error(result.format_error_markdown())
+            handle_api_error(result)
             return
 
         # Eğer güncelleme sekmesinde bu müşteri açıksa onu da temizle
@@ -280,6 +281,10 @@ def _render_delete_tab(client: ChurnApiClient) -> None:
 
 def render_management(client: ChurnApiClient) -> None:
     """3 alt sekmeli Müşteri Yönetimi (CRUD) ekranını çizer."""
+    if not is_admin():
+        st.error("Bu ekran yalnızca admin yetkisine sahip kullanıcılar içindir.")
+        return
+
     st.header("Müşteri Yönetimi (CRUD)")
     st.caption(
         "Yeni müşteri ekleyin, mevcut müşteri bilgilerini güncelleyerek risk değişimini "

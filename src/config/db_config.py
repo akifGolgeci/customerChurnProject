@@ -6,13 +6,26 @@ from sqlalchemy import create_engine     # Veritabanı bağlantı motorunu ve ha
 # Eğer Docker içinde gerçek ortam değişkenleri (env) verilmişse onları bozmaz.
 load_dotenv()
 
+
+def _require_env(name: str) -> str:
+    """Zorunlu veritabanı şifresini ortam değişkeninden okur; yoksa uygulamayı durdurur."""
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise RuntimeError(
+            f"Kritik ortam değişkeni eksik: '{name}'. "
+            "Lütfen '.env.example' şablonuna bakarak '.env' dosyasında tanımlayın."
+        )
+    return value
+
+
 # PostgreSQL Veritabanı Bağlantı Ayarları
-# os.getenv("ANAHTAR", "VARSAYILAN"): Değişkeni .env'den okur, bulamazsa 2. parametredeki varsayılanı kullanır.
+# os.getenv("ANAHTAR", "VARSAYILAN"): Şifre dışı bağlantıları .env'den okur.
+# Gizli şifre (DB_PASSWORD) ise güvenlik gereği varsayılan değer almaz (_require_env).
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),          # Veritabanı sunucu adresi (Docker'da servis adı, lokalde localhost)
     "port": int(os.getenv("DB_PORT", "5432")),          # PostgreSQL portu (metin olarak geldiği için int'e çevrilir)
     "user": os.getenv("DB_USER", "postgres"),           # Yetkili veritabanı kullanıcısı
-    "password": os.getenv("DB_PASSWORD", "12345"),      # Gizli veritabanı şifresi
+    "password": _require_env("DB_PASSWORD"),            # Gizli veritabanı şifresi (kodda sabitlenmez)
     "database": os.getenv("DB_NAME", "churn_db")        # Kullanılacak veritabanı adı
 }
 

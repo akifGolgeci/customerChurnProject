@@ -26,6 +26,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.frontend.api_client import ChurnApiClient
+from src.frontend.auth_state import handle_api_error, is_admin
 from src.frontend.formatters import (
     TR_TIMEZONE,
     format_bool_tr,
@@ -146,7 +147,7 @@ def _render_prediction_history(client: ChurnApiClient, customer_id: int) -> None
     # --------------------------------------------------------------------------
     chart_result = client.get_customer_history(customer_id, page=1, limit=100)
     if not chart_result.ok:
-        st.error(chart_result.format_error_markdown())
+        handle_api_error(chart_result)
         return
 
     chart_data = chart_result.data or {}
@@ -220,7 +221,7 @@ def _render_prediction_history(client: ChurnApiClient, customer_id: int) -> None
         current_page = st.session_state["lookup_history_page"]
         table_result = client.get_customer_history(customer_id, page=current_page, limit=limit)
         if not table_result.ok:
-            st.error(table_result.format_error_markdown())
+            handle_api_error(table_result)
             return
 
         table_data = table_result.data or {}
@@ -335,7 +336,7 @@ def render_lookup(client: ChurnApiClient) -> None:
         if not lookup_result.ok or not lookup_result.data:
             # Eski sonucu temizle ki hatalı aramada bir önceki müşteri ekranda kalmasın
             st.session_state["lookup_customer_data"] = None
-            st.error(lookup_result.format_error_markdown())
+            handle_api_error(lookup_result)
             return
 
         st.session_state["lookup_customer_data"] = lookup_result.data
@@ -355,25 +356,27 @@ def render_lookup(client: ChurnApiClient) -> None:
         # yansıtmak istemesi durumunda tek tıkla isteğe bağlı yeniden skorlama butonu:
         cid = saved_customer.get("customer_id")
         if cid is not None:
-            if st.button(
-                "🔄 Riski Şimdi Yeniden Hesapla",
-                key=f"rescore_customer_btn_{cid}",
-                use_container_width=True,
-            ):
-                with st.spinner("Güncel müşteri verisiyle XGBoost yeniden çalıştırılıyor..."):
-                    rescore_result = client.rescore_customer(int(cid))
+            # Yeniden skorlama veritabanına yazdığı için yalnızca `admin` rolüne açık
+            if is_admin():
+                if st.button(
+                    "🔄 Riski Şimdi Yeniden Hesapla",
+                    key=f"rescore_customer_btn_{cid}",
+                    use_container_width=True,
+                ):
+                    with st.spinner("Güncel müşteri verisiyle XGBoost yeniden çalıştırılıyor..."):
+                        rescore_result = client.rescore_customer(int(cid))
 
-                if not rescore_result.ok or not rescore_result.data:
-                    st.error(rescore_result.format_error_markdown())
-                else:
-                    updated_customer = rescore_result.data.get("customer")
-                    if updated_customer:
-                        st.session_state["lookup_customer_data"] = updated_customer
-                    st.session_state["lookup_history_page"] = 1
-                    st.session_state["lookup_rescore_msg"] = (
-                        rescore_result.data.get("message")
-                        or "Güncel churn tahmini üretildi ve tarihçeye eklendi."
-                    )
-                    st.rerun()
+                    if not rescore_result.ok or not rescore_result.data:
+                        handle_api_error(rescore_result)
+                    else:
+                        updated_customer = rescore_result.data.get("customer")
+                        if updated_customer:
+                            st.session_state["lookup_customer_data"] = updated_customer
+                        st.session_state["lookup_history_page"] = 1
+                        st.session_state["lookup_rescore_msg"] = (
+                            rescore_result.data.get("message")
+                            or "Güncel churn tahmini üretildi ve tarihçeye eklendi."
+                        )
+                        st.rerun()
 
             _render_prediction_history(client, int(cid))

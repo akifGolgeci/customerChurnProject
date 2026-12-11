@@ -9,12 +9,14 @@ query doğrulamasını, finansal truncation davranışını ve ChurnService dina
 ==============================================================================
 """
 
+import time
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from pydantic import ValidationError
 from werkzeug.security import generate_password_hash
 
 from app import create_app
+from src.config.security_config import SECURITY_CONFIG, _require_env
 from src.dtos.auth_dto import LoginRequestDTO
 from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
@@ -22,7 +24,12 @@ from src.dtos.customer_dto import (
 )
 from src.dtos.prediction_dto import PredictSimulationRequestDTO
 from src.exceptions.exceptions import UnauthorizedError
-from src.security.jwt_utils import create_access_token
+from src.frontend.api_client import ChurnApiClient
+from src.security.jwt_utils import (
+    create_access_token,
+    decode_access_token,
+    maybe_refresh_token,
+)
 from src.services.auth_service import AuthService
 from src.services.churn_service import ChurnService
 from src.services.customer_service import CustomerService
@@ -268,6 +275,75 @@ class TestControllerAndChurnService(unittest.TestCase):
         self.assertEqual(resp.get_json()["role"], "analyst")
         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
+
+    def test_sliding_session_refreshes_token_and_preserves_session_start(self):
+        initial_start = int(time.time()) - 300
+        old_token = create_access_token(
+            2, "analyst", "analyst", session_start=initial_start
+        )
+        old_claims = decode_access_token(old_token)
+
+        resp = self.client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {old_token}"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        refreshed = resp.headers.get("X-Refreshed-Token")
+        self.assertIsNotNone(refreshed)
+
+        new_claims = decode_access_token(refreshed)
+        self.assertEqual(new_claims["session_start"], initial_start)
+        self.assertGreaterEqual(new_claims["exp"], old_claims["exp"])
+
+    def test_sliding_session_respects_absolute_timeout_cap(self):
+        abs_minutes = SECURITY_CONFIG["jwt_absolute_timeout_minutes"]
+        near_limit_start = int(time.time()) - ((abs_minutes - 5) * 60)
+        capped_token = create_access_token(
+            2, "analyst", "analyst", session_start=near_limit_start
+        )
+        claims = decode_access_token(capped_token)
+        self.assertLessEqual(claims["exp"], near_limit_start + (abs_minutes * 60))
+
+        expired_abs_start = int(time.time()) - ((abs_minutes + 5) * 60)
+        self.assertIsNone(
+            maybe_refresh_token(2, "analyst", "analyst", session_start=expired_abs_start)
+        )
+
+    def test_public_health_endpoint_does_not_emit_refreshed_token(self):
+        resp = self.client.get("/api/health", headers=self.analyst_headers)
+        self.assertIn(resp.status_code, (200, 503))
+        self.assertNotIn("X-Refreshed-Token", resp.headers)
+
+    def test_api_client_syncs_refreshed_token_callback(self):
+        captured = []
+        client = ChurnApiClient(
+            base_url="http://localhost:5000",
+            access_token="eski-token",
+            on_token_refresh=lambda tok: captured.append(tok),
+        )
+        fake_response = MagicMock()
+        fake_response.status_code = 200
+        fake_response.headers = {"X-Refreshed-Token": "yeni-taze-token"}
+        fake_response.json.return_value = {"username": "analyst", "role": "analyst"}
+        client.session.request = MagicMock(return_value=fake_response)
+
+        result = client.get_me()
+        self.assertTrue(result.ok)
+        self.assertEqual(result.refreshed_token, "yeni-taze-token")
+        self.assertEqual(client.access_token, "yeni-taze-token")
+        self.assertEqual(captured, ["yeni-taze-token"])
+
+    def test_require_env_raises_runtime_error_when_missing_or_blank(self):
+        with patch.dict("os.environ", {}, clear=False):
+            with self.assertRaises(RuntimeError):
+                _require_env("MISSING_SECRET_FOR_TEST")
+
+        with patch.dict("os.environ", {"MISSING_SECRET_FOR_TEST": "   "}):
+            with self.assertRaises(RuntimeError):
+                _require_env("MISSING_SECRET_FOR_TEST")
+
+        with patch.dict("os.environ", {"MISSING_SECRET_FOR_TEST": "  guclu-sifre  "}):
+            self.assertEqual(_require_env("MISSING_SECRET_FOR_TEST"), "guclu-sifre")
 
     def test_churn_service_loads_dynamic_feature_importances(self):
         service = ChurnService()

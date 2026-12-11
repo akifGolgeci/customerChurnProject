@@ -48,7 +48,17 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from typing import Optional
+
 from src.frontend.api_client import ChurnApiClient
+from src.frontend.auth_state import (
+    clear_login_session,
+    get_current_user,
+    get_session_api_client,
+    is_admin,
+    is_authenticated,
+    set_login_session,
+)
 from src.frontend.views.lookup import render_lookup
 from src.frontend.views.management import render_management
 from src.frontend.views.overview import render_overview
@@ -82,40 +92,14 @@ st.markdown(
 
 
 # ------------------------------------------------------------------------------
-# PAYLAŞILAN API İSTEMCİSİ (@st.cache_resource)
-# ------------------------------------------------------------------------------
-# @st.cache_resource: Bağlantı havuzu veya HTTP istemcisi gibi "bellekte tek 1 kopya
-# olarak tutulması gereken" nesneler için kullanılır. Her buton tıklamasında sıfırdan
-# yeni requests.Session() açılmaz; aynı istemci nesnesi yeniden kullanılır.
-@st.cache_resource
-def get_api_client() -> ChurnApiClient:
-    """Tüm ekranların ortak kullanacağı ChurnApiClient nesnesini üretir."""
-    return ChurnApiClient()
-
-
-def _fetch_health_status(base_url: str) -> dict:
-    """
-    Flask backend'deki GET /api/health endpoint'ini çağırır ve sonucu
-    ekranın kolayca okuyabileceği sade bir Python sözlüğüne (dict) çevirir.
-    """
-    result = ChurnApiClient(base_url=base_url).get_health()
-    return {
-        "ok": result.ok,
-        "status_code": result.status_code,
-        "data": result.data,
-        "error_message": result.error_message,
-    }
-
-
-# ------------------------------------------------------------------------------
 # CANLI SİSTEM SAĞLIĞI PANELİ (@st.fragment)
 # ------------------------------------------------------------------------------
-# @st.fragment(run_every=15) Nedir?
+# @st.fragment(run_every=60) Nedir?
 # Normalde Streamlit'te bir yer güncellenince TÜM sayfa baştan çizilir.
 # `@st.fragment` ile bu fonksiyonu sayfadan bağımsız küçük bir kutucuk haline getiririz.
-# `run_every=15`: Sağdaki tabloya/forma hiç dokunmadan YALNIZCA bu sağlık kutusunu
-# her 15 saniyede bir otomatik olarak arka planda yeniler.
-@st.fragment(run_every=15)
+# `run_every=60`: Sağdaki tabloya/forma hiç dokunmadan YALNIZCA bu sağlık kutusunu
+# her 60 saniyede (1 dakikada) bir otomatik olarak arka planda yeniler.
+@st.fragment(run_every=60)
 def _render_health_panel(base_url: str) -> None:
     """4 bileşenin (Flask API, PostgreSQL, XGBoost, Redis) durumunu aynı anda gösterir."""
     health = _fetch_health_status(base_url)
@@ -176,36 +160,113 @@ def _render_health_panel(base_url: str) -> None:
             "⚪ **Redis Cache:** Kontrol edilemedi (Flask API yanıt vermedi)"
         )
 
-    # st.button: Kullanıcı 15 saniyeyi beklemeden anında kontrol etmek isterse True döner
+    # st.button: Kullanıcı 1 dakikayı beklemeden anında kontrol etmek isterse True döner
     # use_container_width=True -> Butonu bulunduğu sütunun/menünün tam genişliğine yayar
     if st.button("Durumu Yenile", use_container_width=True):
         # scope="fragment" -> Tüm sayfayı değil, SADECE bu sağlık panelini hemen yeniden çalıştırır
         st.rerun(scope="fragment")
 
-    st.caption("15 saniyede bir otomatik yenilenir.")
+    st.caption("1 dakikada bir otomatik yenilenir.")
 
 
-def _render_sidebar(client: ChurnApiClient) -> str:
-    """Sol menüyü (navigasyon + canlı sistem sağlığı) çizer ve seçilen sayfayı döner."""
-    # `with st.sidebar:` bloğu içine yazılan tüm bileşenler ekranın sol paneline yerleşir
+def _fetch_health_status(base_url: str) -> dict:
+    """
+    Flask backend'deki GET /api/health endpoint'ini çağırır ve sonucu
+    ekranın kolayca okuyabileceği sade bir Python sözlüğüne (dict) çevirir.
+    """
+    result = ChurnApiClient(base_url=base_url).get_health()
+    return {
+        "ok": result.ok,
+        "status_code": result.status_code,
+        "data": result.data,
+        "error_message": result.error_message,
+    }
+
+
+def _render_login_screen(client: ChurnApiClient) -> None:
+    """Oturum açmamış kullanıcılar için ortalanmış JWT giriş ekranını çizer."""
+    _, center_col, _ = st.columns([1.1, 1.8, 1.1])
+
+    with center_col:
+        st.title("🏦 Banka Churn Tahmin Sistemi")
+        st.caption("Personel Girişi — Yetkili Banka Oturumu (15 dk)")
+
+        # Çıkış yapıldıysa veya 15 dakikalık token süresi dolduysa bilgi bandı göster
+        notice = st.session_state.get("auth_notice")
+        notice_type = st.session_state.get("auth_notice_type", "info")
+        if notice:
+            if notice_type == "warning":
+                st.warning(notice)
+            else:
+                st.info(notice)
+
+        with st.form("login_form"):
+            username = st.text_input("Kullanıcı Adı", placeholder="admin veya analyst")
+            password = st.text_input(
+                "Şifre", type="password", placeholder="Şifrenizi girin"
+            )
+            submitted = st.form_submit_button("🔐 Giriş Yap", use_container_width=True)
+
+        if submitted:
+            if not username.strip() or not password:
+                st.warning("Lütfen kullanıcı adı ve şifre alanlarını doldurun.")
+                return
+
+            with st.spinner("Kimlik doğrulanıyor..."):
+                login_result = client.login(username=username.strip(), password=password)
+
+            if not login_result.ok or not login_result.data:
+                # 401 (hatalı şifre) veya 429 (rate limit) mesajını temiz göster
+                st.error(login_result.format_error_markdown())
+                return
+
+            token = login_result.data.get("access_token")
+            user = login_result.data.get("user")
+            if not token or not isinstance(user, dict):
+                st.error("Sunucudan geçerli oturum bilgisi alınamadı.")
+                return
+
+            set_login_session(token, user)
+            st.rerun()
+
+
+def _render_sidebar(client: ChurnApiClient) -> Optional[str]:
+    """Sol menüyü (oturum bilgisi + rol bazlı navigasyon + canlı sağlık) çizer."""
     with st.sidebar:
         st.title("🏦 Banka Churn Paneli")
         st.caption(f"API: `{client.base_url}`")
 
-        # st.radio: Tek seferde yalnızca bir seçenek seçilebilen menü listesi oluşturur.
-        # Kullanıcı hangisine tıklarsa `selected_page` değişkenine o metin atanır.
-        selected_page = st.radio(
-            "Menü",
-            options=[
+        selected_page: Optional[str] = None
+
+        if is_authenticated():
+            user = get_current_user() or {}
+            username = user.get("username", "-")
+            role = user.get("role", "analyst")
+            role_badge = "🛡️ ADMIN" if role == "admin" else "📊 ANALYST"
+
+            st.markdown(f"👤 **{username}** &nbsp;|&nbsp; `{role_badge}`")
+            if st.button("🚪 Çıkış Yap", use_container_width=True):
+                clear_login_session(notice="Güvenli şekilde çıkış yapıldı.")
+                st.rerun()
+
+            st.divider()
+
+            # Rol Bazlı Menü (analyst kullanıcısına CRUD sekmesi gizlenir)
+            menu_options = [
                 "Müşteri Listesi",
                 "Müşteri 360° & Tarihçe",
-                "Müşteri Yönetimi (CRUD)",
                 "Canlı Churn Simülasyonu",
-            ],
-            index=0,  # Varsayılan olarak 0. sıradaki ("Müşteri Listesi") seçili açılır
-        )
+            ]
+            if is_admin():
+                menu_options.insert(2, "Müşteri Yönetimi (CRUD)")
 
-        st.divider()                  # Görsel ayırıcı yatay çizgi çizer
+            selected_page = st.radio(
+                "Menü",
+                options=menu_options,
+                index=0,
+            )
+
+        st.divider()
         st.subheader("Sistem Sağlığı")
         _render_health_panel(client.base_url)
 
@@ -213,10 +274,14 @@ def _render_sidebar(client: ChurnApiClient) -> str:
 
 
 def main() -> None:
-    """Uygulama akışını yöneten ana fonksiyon (Sayfa Yönlendirici / Router)."""
-    client = get_api_client()
-    # Sol menüyü çiz ve kullanıcının seçtiği sayfa adını al
+    """Uygulama akışını yöneten ana fonksiyon (Auth Kapısı + Sayfa Yönlendirici)."""
+    client = get_session_api_client()
     selected_page = _render_sidebar(client)
+
+    # Oturum açılmamışsa yalnızca Login ekranını göster (diğer ekranlara geçiş yok)
+    if not is_authenticated() or selected_page is None:
+        _render_login_screen(client)
+        return
 
     # Seçilen menüye göre sağ taraftaki ana ekranda ilgili sayfayı göster
     if selected_page == "Müşteri Listesi":

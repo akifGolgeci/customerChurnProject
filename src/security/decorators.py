@@ -57,6 +57,8 @@ def _extract_and_verify_user() -> Dict[str, Any]:
         "username": payload["username"],
         "role": payload["role"],
     }
+    # Sliding session (kayan oturum) için ilk giriş anını (Unix timestamp) sakla
+    g.session_start = int(payload.get("session_start", payload.get("iat", 0)))
     return g.current_user
 
 

@@ -44,8 +44,17 @@ def create_app() -> Flask:
     # Türkçe karakterlerin (İstanbul, Yüksek vb.) \u0130 yerine doğrudan UTF-8 görünmesini sağlar
     app.json.ensure_ascii = False
 
-    # Yalnızca .env içinde izin verilen Frontend kökenlerine CORS izni verir
-    CORS(app, resources={r"/api/*": {"origins": SECURITY_CONFIG["cors_origins"]}})
+    # Yalnızca .env içinde izin verilen Frontend kökenlerine CORS izni verir ve
+    # tarayıcı istemcilerinin yenilenen JWT başlığını (`X-Refreshed-Token`) okuyabilmesini sağlar
+    CORS(
+        app,
+        resources={
+            r"/api/*": {
+                "origins": SECURITY_CONFIG["cors_origins"],
+                "expose_headers": ["X-Refreshed-Token"],
+            }
+        },
+    )
 
     # 1. Singleton Altyapı Bileşenlerini Başlat (Uygulama boyunca 1'er kopya)
     logger.info("Sistem bileşenleri başlatılıyor...")

@@ -21,6 +21,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.frontend.api_client import ChurnApiClient
+from src.frontend.auth_state import handle_api_error
 from src.frontend.formatters import TR_TO_GENDER, format_percent_tr
 
 
@@ -110,7 +111,10 @@ def _render_risk_factors_chart(risk_factors: list) -> None:
         margin=dict(l=20, r=20, t=45, b=20),
     )
     st.plotly_chart(fig, use_container_width=True)
-    st.caption("🔴 Kırmızı: Risk Artırıcı etken | 🟢 Yeşil: Güvenli etken")
+    st.caption(
+        "🔴 Kırmızı: Ayrılma riskini artıran özellik | "
+        "🟢 Yeşil: Müşteriyi elde tutan (güvenli) özellik"
+    )
 
 
 def render_simulation(client: ChurnApiClient) -> None:
@@ -159,7 +163,7 @@ def render_simulation(client: ChurnApiClient) -> None:
 
             if not result.ok or not result.data:
                 st.session_state["sim_last_result"] = None
-                st.error(result.format_error_markdown())
+                handle_api_error(result)
             else:
                 st.session_state["sim_last_result"] = result.data
 

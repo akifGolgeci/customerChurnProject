@@ -7,7 +7,9 @@ ekler. İstemci (tarayıcı) bu kurallara uymak zorundadır.
 ==============================================================================
 """
 
-from flask import Flask, Response
+from flask import Flask, Response, g
+
+from src.security.jwt_utils import maybe_refresh_token
 
 
 def register_security_headers(app: Flask) -> None:
@@ -33,5 +35,22 @@ def register_security_headers(app: Flask) -> None:
         # Kullanıcı başka bir bağlantıya geçtiğinde geldiği sayfa URL'sinin dışarıya
         # sızmasını önler.
         response.headers.setdefault("Referrer-Policy", "no-referrer")
+
+        # 4. Sliding Session (Kayan Oturum) Token Yenileme:
+        # Kullanıcı kimliği doğrulanmış (`g.current_user` dolu) ve istek başarılıysa (2xx/3xx),
+        # hareketsizlik sayacını 15 dk sıfırlayan taze bir token üretip `X-Refreshed-Token`
+        # başlığıyla istemciye gönder. `/api/health` gibi halka açık endpoint'lerde
+        # `g.current_user` oluşmadığı için arka plan sağlık kontrolleri oturumu sonsuz uzatmaz.
+        current_user = getattr(g, "current_user", None)
+        session_start = getattr(g, "session_start", None)
+        if current_user and session_start and 200 <= response.status_code < 400:
+            refreshed_token = maybe_refresh_token(
+                user_id=current_user["user_id"],
+                username=current_user["username"],
+                role=current_user["role"],
+                session_start=session_start,
+            )
+            if refreshed_token:
+                response.headers["X-Refreshed-Token"] = refreshed_token
 
         return response

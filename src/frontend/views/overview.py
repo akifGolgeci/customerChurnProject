@@ -22,6 +22,7 @@ import pandas as pd
 import streamlit as st
 
 from src.frontend.api_client import ChurnApiClient
+from src.frontend.auth_state import handle_api_error, is_admin
 from src.frontend.formatters import (
     format_currency_tr,
     format_datetime_tr,
@@ -71,38 +72,39 @@ def render_overview(client: ChurnApiClient) -> None:
         st.session_state["overview_batch_msg"] = None
 
     # --------------------------------------------------------------------------
-    # 2. TOPLU CHURN SKORLAMA PANELİ (Açılır / Kapanır Kutu - st.expander)
+    # 2. TOPLU CHURN SKORLAMA PANELİ (Yalnızca admin rolüne gösterilir)
     # --------------------------------------------------------------------------
     # Yanlışlıkla tüm veritabanını skorlamayı engellemek için işlemi açılır kutu
     # ve onay kutucuğu arkasında güvenli hale getiriyoruz.
-    with st.expander("⚙️ Toplu Churn Skorlama (Tüm Müşteriler)"):
-        st.caption(
-            "Veritabanındaki tüm müşterilerin güncel yaşı ve hesap bilgileriyle "
-            "XGBoost modeli topluca çalıştırılır, tahmin tarihçesine yeni dönem "
-            "kaydı eklenir ve Redis önbelleği temizlenir."
-        )
-        confirm_batch = st.checkbox(
-            "Tüm müşteriler için toplu churn skorlamasını başlatmayı onaylıyorum",
-            key="confirm_batch_rescore",
-        )
-        if st.button(
-            "🔄 Tüm Müşterileri Yeniden Skorla",
-            disabled=not confirm_batch,
-            use_container_width=True,
-        ):
-            with st.spinner("Tüm müşteriler XGBoost ile yeniden skorlanıyor..."):
-                batch_result = client.rescore_all_customers()
+    if is_admin():
+        with st.expander("⚙️ Toplu Churn Skorlama (Tüm Müşteriler)"):
+            st.caption(
+                "Veritabanındaki tüm müşterilerin güncel yaşı ve hesap bilgileriyle "
+                "XGBoost modeli topluca çalıştırılır, tahmin tarihçesine yeni dönem "
+                "kaydı eklenir ve Redis önbelleği temizlenir."
+            )
+            confirm_batch = st.checkbox(
+                "Tüm müşteriler için toplu churn skorlamasını başlatmayı onaylıyorum",
+                key="confirm_batch_rescore",
+            )
+            if st.button(
+                "🔄 Tüm Müşterileri Yeniden Skorla",
+                disabled=not confirm_batch,
+                use_container_width=True,
+            ):
+                with st.spinner("Tüm müşteriler XGBoost ile yeniden skorlanıyor..."):
+                    batch_result = client.rescore_all_customers()
 
-            if not batch_result.ok or not batch_result.data:
-                st.error(batch_result.format_error_markdown())
-            else:
-                bdata = batch_result.data
-                st.session_state["overview_batch_msg"] = (
-                    f"{bdata.get('message', 'Toplu skorlama tamamlandı.')} | "
-                    f"Riskli Müşteri: {bdata.get('risky_count', 0)} | "
-                    f"Süre: {bdata.get('duration_seconds', 0)} sn"
-                )
-                st.rerun()
+                if not batch_result.ok or not batch_result.data:
+                    handle_api_error(batch_result)
+                else:
+                    bdata = batch_result.data
+                    st.session_state["overview_batch_msg"] = (
+                        f"{bdata.get('message', 'Toplu skorlama tamamlandı.')} | "
+                        f"Riskli Müşteri: {bdata.get('risky_count', 0)} | "
+                        f"Süre: {bdata.get('duration_seconds', 0)} sn"
+                    )
+                    st.rerun()
 
     # --------------------------------------------------------------------------
     # 3. ÜST FİLTRE ÇUBUĞU (Dinamik Risk Seviyesi + Otomatik Sınırlı Risk Aralığı)
@@ -178,7 +180,7 @@ def render_overview(client: ChurnApiClient) -> None:
         )
 
     if not result.ok:
-        st.error(result.format_error_markdown())
+        handle_api_error(result)
         return
 
     data = result.data or {}

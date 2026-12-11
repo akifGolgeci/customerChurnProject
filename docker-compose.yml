@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-12345}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env dosyasinda tanimlanmalidir}
       POSTGRES_DB: ${DB_NAME:-churn_db}
     ports:
       - "5432:5432"
@@ -71,7 +71,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-12345}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env dosyasinda tanimlanmalidir}
       DB_NAME: ${DB_NAME:-churn_db}
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -79,11 +79,12 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: 5000
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-churn-docker-gizli-anahtari-en-az-32-karakter-9f4c2a8b}
-      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-60}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY .env dosyasinda tanimlanmalidir}
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-15}
+      JWT_ABSOLUTE_TIMEOUT_MINUTES: ${JWT_ABSOLUTE_TIMEOUT_MINUTES:-120}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501,http://127.0.0.1:8501}
-      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin123!}
-      DEFAULT_ANALYST_PASSWORD: ${DEFAULT_ANALYST_PASSWORD:-Analyst123!}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?DEFAULT_ADMIN_PASSWORD .env dosyasinda tanimlanmalidir}
+      DEFAULT_ANALYST_PASSWORD: ${DEFAULT_ANALYST_PASSWORD:?DEFAULT_ANALYST_PASSWORD .env dosyasinda tanimlanmalidir}
     ports:
       - "5000:5000"
     networks:

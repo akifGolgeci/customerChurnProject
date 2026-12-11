@@ -19,7 +19,7 @@ Neden ayrı bir istemci dosyası yazdık?
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import requests
 from dotenv import load_dotenv
@@ -61,6 +61,8 @@ FIELD_LABELS_TR: Dict[str, str] = {
     "max_risk": "Maksimum Risk",
     "risk_level": "Risk Seviyesi",
     "body": "Genel",
+    "username": "Kullanıcı Adı",
+    "password": "Şifre",
 }
 
 
@@ -86,6 +88,7 @@ class ApiResult:
     # yazmak tehlikelidir çünkü tüm nesneler aynı listeyi paylaşır.
     # default_factory=list her yeni ApiResult nesnesi için sıfırdan boş liste üretir.
     field_errors: List[Dict[str, str]] = field(default_factory=list)
+    refreshed_token: Optional[str] = None
 
     def format_error_markdown(self) -> str:
         """
@@ -125,14 +128,32 @@ class ApiResult:
 class ChurnApiClient:
     """Flask REST API'deki 9 endpoint'i saran merkezi HTTP istemcisi."""
 
-    def __init__(self, base_url: Optional[str] = None, timeout: float = 10.0) -> None:
+    def __init__(
+        self,
+        base_url: Optional[str] = None,
+        timeout: float = 10.0,
+        access_token: Optional[str] = None,
+        on_token_refresh: Optional[Callable[[str], None]] = None,
+    ) -> None:
         # Dışarıdan özel bir adres verilmezse .env'den okunan DEFAULT_API_BASE_URL kullanılır
         self.base_url = (base_url or DEFAULT_API_BASE_URL).rstrip("/")
         # Sunucu yanıt vermezse sonsuza kadar beklememek için varsayılan 10 sn sınır
         self.timeout = timeout
+        # Oturum açan kullanıcının JWT Bearer token'ı (varsa korunan endpoint'lere eklenir)
+        self.access_token = access_token
+        # Backend `X-Refreshed-Token` döndüğünde (ör. st.session_state'e) yazacak geri çağırım
+        self.on_token_refresh = on_token_refresh
         # requests.Session(): Her istekte sıfırdan TCP bağlantısı açıp kapatmak yerine
         # açık bağlantıyı tekrar kullanarak (Keep-Alive) sayfa geçişlerini hızlandırır.
         self.session = requests.Session()
+
+    def set_token(self, token: Optional[str]) -> None:
+        """Giriş sonrası alınan JWT token'ı istemciye bağlar."""
+        self.access_token = token
+
+    def clear_token(self) -> None:
+        """Çıkış yapıldığında veya oturum süresi dolduğunda token'ı temizler."""
+        self.access_token = None
 
     def _request(
         self,
@@ -141,6 +162,7 @@ class ChurnApiClient:
         params: Optional[Dict[str, Any]] = None,
         json_body: Optional[Dict[str, Any]] = None,
         timeout: Optional[float] = None,
+        include_auth: bool = True,
     ) -> ApiResult:
         """
         Tüm HTTP isteklerini gönderen ortak yardımcı metod.
@@ -161,6 +183,11 @@ class ChurnApiClient:
             else None
         )
 
+        # Token varsa ve istek auth gerektiriyorsa HTTP Authorization başlığını ekle
+        headers: Optional[Dict[str, str]] = None
+        if include_auth and self.access_token:
+            headers = {"Authorization": f"Bearer {self.access_token}"}
+
         # Ağ/sunucu seviyesindeki 3 farklı hatayı birbirinden ayırarak yakalıyoruz:
         try:
             response = self.session.request(
@@ -168,6 +195,7 @@ class ChurnApiClient:
                 url=url,
                 params=cleaned_params,
                 json=json_body,
+                headers=headers,
                 timeout=request_timeout,
             )
         except requests.exceptions.ConnectionError:
@@ -198,6 +226,14 @@ class ChurnApiClient:
                 error_message=f"İstek sırasında ağ hatası oluştu: {exc}",
             )
 
+        # Sliding Session: Backend başarılı korumalı isteklerde taze token gönderirse
+        # hem istemci belleğini hem de (varsa) Streamlit session_state'ini anında güncelle.
+        refreshed_token = response.headers.get("X-Refreshed-Token")
+        if refreshed_token and include_auth:
+            self.access_token = refreshed_token
+            if self.on_token_refresh is not None:
+                self.on_token_refresh(refreshed_token)
+
         # Sunucudan cevap geldi; gövdeyi JSON olarak çözmeyi dene.
         # Eğer sunucu JSON yerine düz HTML hata sayfası dönerse ValueError yakalanır
         # ve arayüz çökmez.
@@ -216,6 +252,7 @@ class ChurnApiClient:
                 ok=True,
                 status_code=response.status_code,
                 data=payload_dict,
+                refreshed_token=refreshed_token if include_auth else None,
             )
 
         # HTTP 400, 404, 409, 500, 503 gibi hata durumları:
@@ -247,7 +284,8 @@ class ChurnApiClient:
 
     def get_health(self) -> ApiResult:
         """1. GET /api/health -> PostgreSQL, XGBoost ve Redis sağlık kontrolü (8 sn timeout)."""
-        return self._request("GET", "/api/health", timeout=8.0)
+        # Halka açık endpoint olduğu için Authorization başlığı gönderilmez
+        return self._request("GET", "/api/health", timeout=8.0, include_auth=False)
 
     def lookup_customer(
         self,
@@ -324,3 +362,16 @@ class ChurnApiClient:
     def rescore_all_customers(self) -> ApiResult:
         """11. POST /api/customers/predict-all -> Tüm müşterileri toplu olarak yeniden skorlar (30 sn timeout)."""
         return self._request("POST", "/api/customers/predict-all", timeout=30.0)
+
+    def login(self, username: str, password: str) -> ApiResult:
+        """12. POST /api/auth/login -> Kullanıcı adı ve şifre ile JWT Bearer token alır."""
+        return self._request(
+            "POST",
+            "/api/auth/login",
+            json_body={"username": username, "password": password},
+            include_auth=False,
+        )
+
+    def get_me(self) -> ApiResult:
+        """13. GET /api/auth/me -> Aktif JWT token sahibinin kimlik ve rol bilgisini getirir."""
+        return self._request("GET", "/api/auth/me")
