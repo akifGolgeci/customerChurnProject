@@ -50,11 +50,17 @@ def _fetch_risk_thresholds(base_url: str) -> tuple[float, float]:
 def render_overview(client: ChurnApiClient) -> None:
     """Müşteri listesi, 3'lü risk filtresi, CSV indir, toplu skorlama ve sayfalama ekranı."""
     st.header("Müşteri Listesi & Risk Takibi")
-    st.caption(
-        "Tüm müşterileri listeleyebilir, yalnızca yüksek risklileri veya özel bir "
-        "risk aralığını filtreleyebilir, sayfayı CSV olarak indirebilir ve toplu "
-        "churn skorlaması çalıştırabilirsiniz."
-    )
+    if is_admin():
+        st.caption(
+            "Tüm müşterileri listeleyebilir, yalnızca yüksek risklileri veya özel bir "
+            "risk aralığını filtreleyebilir, sayfayı CSV olarak indirebilir ve toplu "
+            "churn skorlaması çalıştırabilirsiniz."
+        )
+    else:
+        st.caption(
+            "Tüm müşterileri listeleyebilir, yalnızca yüksek risklileri veya özel bir "
+            "risk aralığını filtreleyebilir ve aktif sayfayı CSV olarak indirebilirsiniz."
+        )
 
     # --------------------------------------------------------------------------
     # 1. OTURUM BELLEĞİ (st.session_state) İLE SAYFA VE MESAJ DURUMU KORUMA

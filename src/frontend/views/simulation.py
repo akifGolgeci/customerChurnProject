@@ -22,7 +22,12 @@ import streamlit as st
 
 from src.frontend.api_client import ChurnApiClient
 from src.frontend.auth_state import handle_api_error
-from src.frontend.formatters import TR_TO_GENDER, format_percent_tr
+from src.frontend.formatters import (
+    MAX_BALANCE,
+    MAX_ESTIMATED_SALARY,
+    TR_TO_GENDER,
+    format_percent_tr,
+)
 
 
 def _render_gauge_chart(risk_percentage: float, threshold_pct: float) -> None:
@@ -138,10 +143,22 @@ def render_simulation(client: ChurnApiClient) -> None:
             city = st.text_input("Şehir", value="İstanbul")
             age = st.slider("Yaş", min_value=18, max_value=100, value=42)
             credit_score = st.slider("Kredi Skoru", min_value=300, max_value=850, value=620)
-            balance = st.number_input("Hesap Bakiyesi (TL)", min_value=0.0, value=120000.0, step=5000.0)
+            balance = st.number_input(
+                "Hesap Bakiyesi (TL)",
+                min_value=0.0,
+                max_value=MAX_BALANCE,
+                value=120000.0,
+                step=5000.0,
+            )
             tenure = st.slider("Çalışma Yılı", min_value=0, max_value=50, value=3)
             num_of_products = st.slider("Ürün Sayısı", min_value=1, max_value=10, value=3)
-            estimated_salary = st.number_input("Yıllık Maaş (TL)", min_value=0.0, value=85000.0, step=5000.0)
+            estimated_salary = st.number_input(
+                "Yıllık Maaş (TL)",
+                min_value=0.0,
+                max_value=MAX_ESTIMATED_SALARY,
+                value=85000.0,
+                step=5000.0,
+            )
             is_active_member = st.checkbox("Aktif Hesap Kullanıcısı", value=False)
 
             submitted = st.form_submit_button("Churn Riskini Simüle Et", use_container_width=True)

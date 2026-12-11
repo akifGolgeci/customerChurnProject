@@ -11,6 +11,8 @@ from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.validations.validators import (
+    MAX_BALANCE,
+    MAX_ESTIMATED_SALARY,
     normalize_and_validate_city,
     strip_literal_input,
     truncate_financial_amount,
@@ -29,11 +31,11 @@ class PredictSimulationRequestDTO(BaseModel):
     city: str = Field(..., description="Şehir (Örn: İstanbul, Ankara, İzmir, Bursa)")
     age: int = Field(..., ge=18, le=100, description="Müşteri Yaşı (18 - 100)")
     credit_score: int = Field(..., ge=300, le=850, description="Kredi Skoru (300 - 850)")
-    balance: float = Field(..., ge=0.0, description="Hesap Bakiyesi")
+    balance: float = Field(..., ge=0.0, le=MAX_BALANCE, description="Hesap Bakiyesi (0 - 100.000.000 TL)")
     tenure: int = Field(..., ge=0, le=50, description="Çalışma Yılı (0 - 50)")
     num_of_products: int = Field(..., ge=1, le=10, description="Ürün Sayısı (1 - 10)")
     is_active_member: bool = Field(..., description="Aktif Hesap Kullanıcısı mı?")
-    estimated_salary: float = Field(..., ge=0.0, description="Tahmini Yıllık Maaş")
+    estimated_salary: float = Field(..., ge=0.0, le=MAX_ESTIMATED_SALARY, description="Tahmini Yıllık Maaş (0 - 50.000.000 TL)")
 
     @field_validator("gender", mode="before")
     @classmethod

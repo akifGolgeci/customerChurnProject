@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from src.dtos.prediction_dto import PredictionSummaryDTO
 from src.validations.validators import (
+    MAX_BALANCE,
+    MAX_ESTIMATED_SALARY,
     TC_NO_PATTERN,
     normalize_and_validate_city,
     parse_turkish_or_iso_date,
@@ -39,12 +41,12 @@ class CustomerCreateRequestDTO(BaseModel):
 
     # Yeni müşterinin KKB/Findeks puanı gelmezse varsayılan 600, çalışma yılı gelmezse 0 atanır
     credit_score: int = Field(default=600, ge=300, le=850, description="Kredi Skoru (300 - 850 arası, varsayılan: 600)")
-    balance: float = Field(default=0.0, ge=0.0, description="Hesap Bakiyesi (0 veya pozitif)")
+    balance: float = Field(default=0.0, ge=0.0, le=MAX_BALANCE, description="Hesap Bakiyesi (0 - 100.000.000 TL)")
     tenure: int = Field(default=0, ge=0, le=50, description="Bankayla çalıştığı yıl sayısı (varsayılan: 0)")
     num_of_products: int = Field(default=1, ge=1, le=10, description="Kullandığı banka ürün adedi (En az 1)")
     has_credit_card: bool = Field(default=False, description="Kredi kartı var mı? (true / false)")
     is_active_member: bool = Field(default=True, description="Aktif hesap kullanıcısı mı? (true / false)")
-    estimated_salary: float = Field(..., ge=0.0, description="Tahmini yıllık maaş (0 veya pozitif)")
+    estimated_salary: float = Field(..., ge=0.0, le=MAX_ESTIMATED_SALARY, description="Tahmini yıllık maaş (0 - 50.000.000 TL)")
 
     @field_validator("tc_no")
     @classmethod
@@ -104,12 +106,12 @@ class CustomerUpdateRequestDTO(BaseModel):
 
     city: Optional[str] = Field(default=None, description="Yeni şehir bilgisi")
     credit_score: Optional[int] = Field(default=None, ge=300, le=850, description="Güncel kredi skoru (300 - 850)")
-    balance: Optional[float] = Field(default=None, ge=0.0, description="Güncel hesap bakiyesi")
+    balance: Optional[float] = Field(default=None, ge=0.0, le=MAX_BALANCE, description="Güncel hesap bakiyesi (0 - 100.000.000 TL)")
     tenure: Optional[int] = Field(default=None, ge=0, le=50, description="Güncel çalışma yılı")
     num_of_products: Optional[int] = Field(default=None, ge=1, le=10, description="Güncel ürün sayısı")
     has_credit_card: Optional[bool] = Field(default=None, description="Kredi kartı durumu")
     is_active_member: Optional[bool] = Field(default=None, description="Aktiflik durumu")
-    estimated_salary: Optional[float] = Field(default=None, ge=0.0, description="Güncel tahmini maaş")
+    estimated_salary: Optional[float] = Field(default=None, ge=0.0, le=MAX_ESTIMATED_SALARY, description="Güncel yıllık maaş (0 - 50.000.000 TL)")
 
     @field_validator("city")
     @classmethod

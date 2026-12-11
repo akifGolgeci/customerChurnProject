@@ -24,6 +24,10 @@ KNOWN_CITIES_MAP = {
     "izmir": "İzmir",
 }
 
+# PostgreSQL NUMERIC(12, 2) kapasitesi (~10 milyar TL) içinde kalan gerçekçi bankacılık üst sınırları
+MAX_BALANCE = 100_000_000.0          # 100 Milyon TL
+MAX_ESTIMATED_SALARY = 50_000_000.0  # 50 Milyon TL
+
 
 def normalize_and_validate_city(value: str) -> str:
     """Şehir bilgisinin sadece harflerden oluştuğunu doğrular ve bilinen şehirleri standartlaştırır."""

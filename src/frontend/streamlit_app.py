@@ -80,9 +80,13 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    [data-testid="stMetricValue"] {
-        font-size: 1.55rem !important;
+    [data-testid="stMetricValue"],
+    [data-testid="stMetricValue"] > div {
+        font-size: 1.45rem !important;
+        line-height: 1.25 !important;
         white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
         overflow-wrap: break-word !important;
     }
     </style>

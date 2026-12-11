@@ -245,6 +245,12 @@ def _render_prediction_history(client: ChurnApiClient, customer_id: int) -> None
                 display_df["Tahmin Tarihi"] = display_df["Tahmin Tarihi"].map(format_datetime_tr)
             if "Risk (%)" in display_df.columns:
                 display_df["Risk (%)"] = display_df["Risk (%)"].map(format_percent_tr)
+            if "Olasılık (0-1)" in display_df.columns:
+                display_df["Olasılık (0-1)"] = display_df["Olasılık (0-1)"].map(
+                    lambda v: "-" if pd.isna(v) else f"{float(v):.4f}".replace(".", ",")
+                )
+            if "Churn Tahmini" in display_df.columns:
+                display_df["Churn Tahmini"] = display_df["Churn Tahmini"].map(format_bool_tr)
 
             st.dataframe(display_df, use_container_width=True, hide_index=True)
 

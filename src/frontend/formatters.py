@@ -20,6 +20,10 @@ import streamlit as st
 # PostgreSQL Docker konteyneri zaman damgalarını UTC kaydeder; Türkiye sabit UTC+3'tür.
 TR_TIMEZONE = timezone(timedelta(hours=3))
 
+# Backend DTO ve PostgreSQL NUMERIC(12, 2) ile uyumlu gerçekçi bankacılık üst sınırları
+MAX_BALANCE = 100_000_000.0
+MAX_ESTIMATED_SALARY = 50_000_000.0
+
 # Veritabanı/ML değeri -> Ekranda görünecek Türkçe karşılık
 GENDER_TO_TR: Dict[str, str] = {
     "Male": "Erkek",

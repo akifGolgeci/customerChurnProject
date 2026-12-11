@@ -9,8 +9,8 @@ Bu ekran müşteri yaşam döngüsündeki 3 temel yazma işlemini yönetir:
 
 Yeni Öğreneceğimiz Streamlit Kavramları:
 - `st.tabs([...])`: Tek sayfa içinde 3 ayrı alt sekme (Ekle / Güncelle / Sil) oluşturur.
-- `st.date_input(...)`: Takvim açılır kutusu ile tarih seçtirir; API'ye gönderirken
-  `.strftime("%d-%m-%Y")` ile backend'in beklediği `GG-AA-YYYY` metnine çeviririz.
+- Dinamik `Gün / Ay / Yıl` `st.selectbox` seçicisi: `date.today()` üzerinden
+  otomatik 18–100 yaş yıl aralığı sunar ve API'ye `GG-AA-YYYY` metni gönderir.
 - `st.metric(..., delta=...)`: Güncelleme sonrası eski risk ile yeni risk arasındaki
   farkı yukarı/aşağı okla görsel olarak gösterir.
 - `disabled=not confirm_delete`: Silme onayı işaretlenmeden silme butonunu kilitler.
@@ -23,7 +23,18 @@ import streamlit as st
 
 from src.frontend.api_client import ChurnApiClient
 from src.frontend.auth_state import handle_api_error, is_admin
-from src.frontend.formatters import TR_TO_GENDER, format_gender, format_percent_tr
+from src.frontend.formatters import (
+    MAX_BALANCE,
+    MAX_ESTIMATED_SALARY,
+    TR_TO_GENDER,
+    format_gender,
+    format_percent_tr,
+)
+
+_TURKISH_MONTHS = [
+    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+]
 
 
 def _render_create_tab(client: ChurnApiClient) -> None:
@@ -44,27 +55,58 @@ def _render_create_tab(client: ChurnApiClient) -> None:
             first_name = st.text_input("Ad", placeholder="Örn: Ahmet")
             last_name = st.text_input("Soyad", placeholder="Örn: Yılmaz")
             gender_tr = st.selectbox("Cinsiyet", options=["Erkek", "Kadın"])
-            dob = st.date_input(
-                "Doğum Tarihi",
-                value=date(1990, 5, 15),
-                min_value=date(1926, 1, 1),
-                max_value=date.today(),
-                format="DD.MM.YYYY",
-            )
+            # Her yeni yılda alt/üst yaş sınırları bugünün tarihine göre otomatik kayar
+            today = date.today()
+            max_birth_year = today.year - 18   # 2026 -> 2008, 2027 -> 2009
+            min_birth_year = today.year - 100  # 2026 -> 1926, 2027 -> 1927
+            birth_years = list(range(max_birth_year, min_birth_year - 1, -1))
+            default_year_idx = birth_years.index(1990) if 1990 in birth_years else 0
+
+            st.caption(f"Doğum Tarihi ({min_birth_year} - {max_birth_year} | 18 - 100 yaş)")
+            day_col, month_col, year_col = st.columns([0.85, 1.35, 1.0])
+            with day_col:
+                dob_day = st.selectbox("Gün", options=list(range(1, 32)), index=14, key="create_dob_day")
+            with month_col:
+                dob_month_name = st.selectbox("Ay", options=_TURKISH_MONTHS, index=4, key="create_dob_month")
+            with year_col:
+                dob_year = st.selectbox("Yıl", options=birth_years, index=default_year_idx, key="create_dob_year")
             city = st.text_input("Şehir", value="İstanbul")
 
         with right_col:
             credit_score = st.number_input("Kredi Skoru (300 - 850)", min_value=300, max_value=850, value=650, step=1)
-            balance = st.number_input("Hesap Bakiyesi (TL)", min_value=0.0, value=50000.0, step=1000.0)
+            balance = st.number_input(
+                "Hesap Bakiyesi (TL)",
+                min_value=0.0,
+                max_value=MAX_BALANCE,
+                value=50000.0,
+                step=1000.0,
+            )
             tenure = st.number_input("Çalışma Yılı (0 - 50)", min_value=0, max_value=50, value=2, step=1)
             num_of_products = st.number_input("Ürün Sayısı (1 - 10)", min_value=1, max_value=10, value=1, step=1)
-            estimated_salary = st.number_input("Yıllık Maaş (TL)", min_value=0.0, value=60000.0, step=1000.0)
+            estimated_salary = st.number_input(
+                "Yıllık Maaş (TL)",
+                min_value=0.0,
+                max_value=MAX_ESTIMATED_SALARY,
+                value=60000.0,
+                step=1000.0,
+            )
             has_credit_card = st.checkbox("Kredi Kartı Var", value=True)
             is_active_member = st.checkbox("Aktif Üye", value=True)
 
         submitted = st.form_submit_button("Müşteriyi Kaydet ve Tahmin Üret", use_container_width=True)
 
     if submitted:
+        # Seçilen Gün/Ay/Yıl değerinin (ör. 30 Şubat gibi) gerçek takvim günü olduğunu doğrula
+        dob_month = _TURKISH_MONTHS.index(dob_month_name) + 1
+        try:
+            dob = date(int(dob_year), dob_month, int(dob_day))
+        except ValueError:
+            st.error(
+                f"Seçtiğiniz tarih ({dob_day:02d} {dob_month_name} {dob_year}) takvimde geçerli değil. "
+                "Lütfen seçili ay için geçerli bir gün seçin."
+            )
+            return
+
         # API kontratına uygun sözlük hazırla (Erkek/Kadın -> Male/Female, tarih -> GG-AA-YYYY)
         payload = {
             "tc_no": tc_no,
@@ -163,7 +205,8 @@ def _render_update_tab(client: ChurnApiClient) -> None:
             balance = st.number_input(
                 "Hesap Bakiyesi (TL)",
                 min_value=0.0,
-                value=float(customer.get("balance", 0.0)),
+                max_value=MAX_BALANCE,
+                value=min(float(customer.get("balance", 0.0)), MAX_BALANCE),
                 step=1000.0,
             )
             tenure = st.number_input(
@@ -185,7 +228,8 @@ def _render_update_tab(client: ChurnApiClient) -> None:
             estimated_salary = st.number_input(
                 "Yıllık Maaş (TL)",
                 min_value=0.0,
-                value=float(customer.get("estimated_salary", 0.0)),
+                max_value=MAX_ESTIMATED_SALARY,
+                value=min(float(customer.get("estimated_salary", 0.0)), MAX_ESTIMATED_SALARY),
                 step=1000.0,
             )
             has_credit_card = st.checkbox(
@@ -237,7 +281,7 @@ def _render_update_tab(client: ChurnApiClient) -> None:
             delta_str = None
             if old_risk is not None and new_risk is not None:
                 diff = float(new_risk) - float(old_risk)
-                delta_str = f"{diff:+.2f} puan"
+                delta_str = f"{diff:+.2f} puan".replace(".", ",")
             st.metric("Yeni Risk", format_percent_tr(new_risk), delta=delta_str, delta_color="inverse")
         with m3:
             st.metric("Yeni Risk Seviyesi", new_latest.get("risk_level", "-"))
