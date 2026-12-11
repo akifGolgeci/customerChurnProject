@@ -1,0 +1,227 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 780" width="1280" height="780" role="img" aria-label="Bank Customer Churn Prediction End-to-End Architecture and Workflow Diagram">
+  <defs>
+    <style>
+      .title { font: 700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+      .subtitle { font: 500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #475569; }
+      .zone-title { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; letter-spacing: 0.4px; }
+      .card-title { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+      .card-text { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #334155; }
+      .mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1e293b; }
+      .arrow-label { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #1e293b; }
+      .badge-text { font: 700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ffffff; }
+    </style>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626" />
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="780" fill="#f8fafc" />
+
+  <!-- Header -->
+  <text x="40" y="42" class="title">Banka Müşteri Kaybı (Churn) Tahmin &amp; Yönetim Sistemi — Uçtan Uca Mimari ve İş Akışı</text>
+  <text x="40" y="64" class="subtitle">Docker Compose İzole Ağı (churn_network) • Katmanlı Flask REST API • JWT &amp; RBAC • Redis Cache-Aside + Circuit Breaker • PostgreSQL 3NF • XGBoost Pipeline</text>
+
+  <!-- Docker Network Outer Container -->
+  <rect x="240" y="84" width="1010" height="584" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="7 4" />
+  <rect x="260" y="72" width="295" height="24" rx="6" fill="#0f172a" />
+  <text x="272" y="88" class="badge-text">DOCKER COMPOSE AĞI: churn_network (Bridge)</text>
+
+  <!-- ==================== 1. CLIENT / USERS (LEFT) ==================== -->
+  <rect x="28" y="108" width="186" height="560" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+  <text x="44" y="132" class="zone-title" fill="#1d4ed8">1. İSTEMCİLER</text>
+
+  <!-- Admin Card -->
+  <rect x="42" y="150" width="158" height="122" rx="9" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5" />
+  <rect x="42" y="150" width="158" height="26" rx="9" fill="#1d4ed8" />
+  <text x="54" y="167" class="badge-text">ADMIN ROLÜ (Tam Yetki)</text>
+  <text x="52" y="194" class="card-text">• Tüm okuma &amp; simülasyonlar</text>
+  <text x="52" y="212" class="card-text">• Müşteri Ekle / Güncelle / Sil</text>
+  <text x="52" y="230" class="card-text">• Tekil &amp; Toplu ML Skorlama</text>
+  <text x="52" y="248" class="card-text">• JWT + 30 dk Sliding Oturum</text>
+
+  <!-- Analyst Card -->
+  <rect x="42" y="294" width="158" height="114" rx="9" fill="#ffffff" stroke="#60a5fa" stroke-width="1.5" />
+  <rect x="42" y="294" width="158" height="26" rx="9" fill="#0284c7" />
+  <text x="54" y="311" class="badge-text">ANALYST ROLÜ (Okuma+ML)</text>
+  <text x="52" y="338" class="card-text">• Müşteri Listesi &amp; CSV İndir</text>
+  <text x="52" y="356" class="card-text">• Müşteri 360° &amp; Tarihçe</text>
+  <text x="52" y="374" class="card-text">• Canlı What-If Simülasyonu</text>
+  <text x="52" y="392" class="card-text">• CRUD uç noktaları → HTTP 403</text>
+
+  <!-- Swagger / Postman Card -->
+  <rect x="42" y="432" width="158" height="108" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+  <rect x="42" y="432" width="158" height="26" rx="9" fill="#475569" />
+  <text x="54" y="449" class="badge-text">SWAGGER UI &amp; POSTMAN</text>
+  <text x="52" y="476" class="card-text">• OpenAPI 3.1.0 (/apidocs)</text>
+  <text x="52" y="494" class="card-text">• BearerAuth JWT Testi</text>
+  <text x="52" y="512" class="card-text">• Pydantic Otomatik Şema</text>
+  <text x="52" y="530" class="card-text">• ErrorResponseDTO Kontratı</text>
+
+  <!-- ==================== 2. FRONTEND CONTAINER ==================== -->
+  <rect x="262" y="108" width="234" height="540" rx="12" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5" />
+  <text x="278" y="132" class="zone-title" fill="#15803d">2. FRONTEND KONTEYNERİ</text>
+  <text x="278" y="148" class="mono">churn_frontend (:8501)</text>
+
+  <!-- Session & Auth Guard -->
+  <rect x="276" y="164" width="206" height="98" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5" />
+  <text x="288" y="184" class="card-title">Oturum İzolasyonu &amp; Auth</text>
+  <text x="288" y="202" class="card-text">• st.session_state (Sekmeye özel)</text>
+  <text x="288" y="219" class="card-text">• 30 dk Hareketsizlik / 120 dk Tavan</text>
+  <text x="288" y="236" class="card-text">• Otomatik Idle Logout (60 sn)</text>
+  <text x="288" y="253" class="card-text">• Rol bazlı yan menü (RBAC UI)</text>
+
+  <!-- 4 Views -->
+  <rect x="276" y="278" width="206" height="162" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5" />
+  <text x="288" y="298" class="card-title">4 İnteraktif Streamlit Ekranı</text>
+  <text x="288" y="317" class="card-text">1. Müşteri Listesi, Risk Filtresi &amp; CSV</text>
+  <text x="288" y="335" class="card-text">2. Müşteri 360° &amp; Plotly Tarihçe</text>
+  <text x="288" y="353" class="card-text">3. Müşteri Yönetimi (CRUD +</text>
+  <text x="288" y="369" class="card-text">   10'lu Yıl Türkçe Takvim)</text>
+  <text x="288" y="387" class="card-text">4. Canlı Simülasyon (Gauge + Bar)</text>
+  <text x="288" y="408" class="card-text">5. 60 sn Sistem Sağlığı Kutusu</text>
+  <text x="288" y="426" class="card-text">   (API, PostgreSQL, XGBoost, Redis)</text>
+
+  <!-- API Client -->
+  <rect x="276" y="456" width="206" height="110" rx="8" fill="#ffffff" stroke="#16a34a" stroke-width="1.5" />
+  <text x="288" y="476" class="card-title">Merkezi ChurnApiClient</text>
+  <text x="288" y="494" class="card-text">• requests.Session Keep-Alive</text>
+  <text x="288" y="511" class="card-text">• Bearer JWT + X-Refreshed-Token</text>
+  <text x="288" y="528" class="card-text">  otomatik session_state kaydı</text>
+  <text x="288" y="545" class="card-text">• Türkçe ErrorResponseDTO ayrıştırma</text>
+
+  <!-- Slim Image Note -->
+  <rect x="276" y="582" width="206" height="50" rx="8" fill="#dcfce7" stroke="#4ade80" stroke-width="1" />
+  <text x="288" y="602" class="mono">requirements-frontend.txt</text>
+  <text x="288" y="620" class="card-text">Sadece Streamlit/Plotly (ML/DB yok)</text>
+
+  <!-- ==================== 3. BACKEND CONTAINER ==================== -->
+  <rect x="528" y="108" width="414" height="540" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
+  <text x="546" y="132" class="zone-title" fill="#b45309">3. BACKEND KONTEYNERİ (Flask + Gunicorn)</text>
+  <text x="546" y="148" class="mono">churn_backend (:5000) • 2 Worker x 4 Thread</text>
+
+  <!-- Security Gate -->
+  <rect x="544" y="164" width="382" height="92" rx="8" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5" />
+  <text x="556" y="184" class="card-title">Güvenlik &amp; Hata Katmanı (Middleware / Decorators)</text>
+  <text x="556" y="203" class="card-text">• CORS + Güvenlik Başlıkları (nosniff, DENY, no-referrer)</text>
+  <text x="556" y="220" class="card-text">• Rate Limiter: 200/dk genel, 10/dk login (Redis → memory:// fallback)</text>
+  <text x="556" y="237" class="card-text">• HS256 JWT + @require_auth / @require_roles + Global ErrorHandler</text>
+
+  <!-- Controllers + DTOs -->
+  <rect x="544" y="270" width="382" height="76" rx="8" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5" />
+  <text x="556" y="290" class="card-title">Controller &amp; Pydantic v2 DTO Katmanı</text>
+  <text x="556" y="308" class="card-text">• auth_controller (/login, /me) • customer_controller (11 endpoint)</text>
+  <text x="556" y="325" class="card-text">• Çoklu alan doğrulama, extra="forbid", T.C./Yaş, Bakiye ≤ 100M TL</text>
+
+  <!-- Services -->
+  <rect x="544" y="360" width="212" height="106" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.5" />
+  <text x="556" y="380" class="card-title">Service Katmanı</text>
+  <text x="556" y="399" class="card-text">• AuthService (PBKDF2 hash)</text>
+  <text x="556" y="417" class="card-text">• CustomerService (Cache-Aside,</text>
+  <text x="556" y="433" class="card-text">  CRUD + Cache Invalidation)</text>
+  <text x="556" y="451" class="card-text">• ChurnService (Singleton ML)</text>
+
+  <!-- ML Pipeline -->
+  <rect x="768" y="360" width="158" height="106" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5" />
+  <text x="778" y="380" class="card-title">XGBoost ML Engine</text>
+  <text x="778" y="399" class="card-text">• features.py (13 sütun,</text>
+  <text x="778" y="415" class="card-text">  0 Train-Serving Skew)</text>
+  <text x="778" y="433" class="card-text">• Eşik: 0.6248 (%62,48)</text>
+  <text x="778" y="451" class="card-text">• Tekil (~2ms) &amp; Vektörel</text>
+
+  <!-- Repositories -->
+  <rect x="544" y="480" width="382" height="86" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.5" />
+  <text x="556" y="500" class="card-title">Repository Katmanı (SQLAlchemy Core Pool)</text>
+  <text x="556" y="518" class="card-text">• CustomerRepository &amp; UserRepository (Parametreli SQL)</text>
+  <text x="556" y="535" class="card-text">• ACID Transaction (3 tabloya atomik INSERT/UPDATE + ROLLBACK)</text>
+  <text x="556" y="552" class="card-text">• LATERAL JOIN &amp; CTE sayfalama + allowlist güncelleme koruması</text>
+
+  <!-- Bootstrap Note -->
+  <rect x="544" y="582" width="382" height="50" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1" />
+  <text x="556" y="602" class="mono">scripts/bootstrap_db.py + train_model.py</text>
+  <text x="556" y="620" class="card-text">Açılışta idempotent şema, 10.000 müşteri, ilk skorlama ve kullanıcı seed</text>
+
+  <!-- ==================== 4. DATA & CACHE LAYER (RIGHT) ==================== -->
+  <rect x="974" y="108" width="256" height="540" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5" />
+  <text x="990" y="132" class="zone-title" fill="#b91c1c">4. VERİ &amp; ÖNBELLEK</text>
+  <text x="990" y="148" class="mono">service_healthy Bağımlılığı</text>
+
+  <!-- Redis Card -->
+  <rect x="988" y="168" width="228" height="194" rx="10" fill="#ffffff" stroke="#ef4444" stroke-width="1.5" />
+  <rect x="988" y="168" width="228" height="28" rx="10" fill="#dc2626" />
+  <text x="1002" y="186" class="badge-text">REDIS 7 CACHE (churn_redis :6379)</text>
+  <text x="1000" y="214" class="card-text">• Anahtarlar: customer:id:{id}</text>
+  <text x="1000" y="230" class="card-text">  &amp; customer:tc:{tc} (TTL: 300 sn)</text>
+  <text x="1000" y="249" class="card-text">• Cache HIT → ~1 ms yanıt</text>
+  <text x="1000" y="268" class="card-text">• PUT / DELETE → Invalidation</text>
+  <text x="1000" y="287" class="card-text">• Predict-All → SCAN ile toplu silme</text>
+  <text x="1000" y="308" class="card-title" fill="#b91c1c">Circuit Breaker + Fallback:</text>
+  <text x="1000" y="326" class="card-text">• 1.5 sn PING hard-timeout</text>
+  <text x="1000" y="344" class="card-text">• Çökerse 15 sn cooldown → DB</text>
+
+  <!-- PostgreSQL Card -->
+  <rect x="988" y="388" width="228" height="244" rx="10" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5" />
+  <rect x="988" y="388" width="228" height="28" rx="10" fill="#1d4ed8" />
+  <text x="1002" y="406" class="badge-text">POSTGRESQL 16 (churn_postgres :5432)</text>
+  <text x="1000" y="434" class="card-title">3NF İlişkisel Şema + Auth:</text>
+  <text x="1000" y="454" class="mono">1. customers</text>
+  <text x="1008" y="470" class="card-text">PK id, UNIQUE tc_no, dob, city</text>
+  <text x="1000" y="490" class="mono">2. customer_accounts (1:1)</text>
+  <text x="1008" y="506" class="card-text">FK ON DELETE CASCADE, NUMERIC(12,2)</text>
+  <text x="1000" y="526" class="mono">3. churn_predictions (1:N)</text>
+  <text x="1008" y="542" class="card-text">Tahmin tarihçesi (Audit Log)</text>
+  <text x="1000" y="562" class="mono">4. users</text>
+  <text x="1008" y="578" class="card-text">username, PBKDF2 hash, role</text>
+  <rect x="1000" y="592" width="204" height="28" rx="6" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+  <text x="1010" y="610" class="mono">Volume: postgres_data (Kalıcı)</text>
+
+  <!-- ==================== ARROWS / FLOWS ==================== -->
+  <!-- User -> Frontend -->
+  <line x1="200" y1="210" x2="274" y2="210" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)" />
+  <text x="208" y="201" class="arrow-label">HTTP :8501</text>
+
+  <line x1="200" y1="350" x2="274" y2="350" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)" />
+  <text x="208" y="341" class="arrow-label">Oturum</text>
+
+  <!-- Swagger -> Backend directly -->
+  <path d="M 200 488 L 222 488 L 222 690 L 700 690 L 700 568" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-slate)" />
+  <rect x="330" y="678" width="298" height="20" rx="4" fill="#f8fafc" />
+  <text x="336" y="692" class="arrow-label">Doğrudan REST / Swagger İsteği (:5000/apidocs)</text>
+
+  <!-- Frontend API Client <-> Backend Security Gate -->
+  <line x1="482" y1="498" x2="520" y2="498" stroke="#059669" stroke-width="2" />
+  <path d="M 520 498 L 520 208 L 542 208" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+  <text x="488" y="286" class="arrow-label" transform="rotate(-90 488 286)">JSON + Bearer JWT / X-Refreshed-Token</text>
+
+  <!-- Services <-> XGBoost -->
+  <line x1="756" y1="414" x2="768" y2="414" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)" />
+
+  <!-- Backend <-> Redis -->
+  <path d="M 926 248 L 986 248" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)" marker-start="url(#arrow-red)" />
+  <text x="931" y="236" class="arrow-label">GET/DEL</text>
+
+  <!-- Backend Repositories <-> PostgreSQL -->
+  <path d="M 926 520 L 986 520" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)" marker-start="url(#arrow-blue)" />
+  <text x="932" y="508" class="arrow-label">SQL/ACID</text>
+
+  <!-- ==================== 5. BOTTOM QUALITY & CI BAR ==================== -->
+  <rect x="28" y="712" width="1222" height="50" rx="10" fill="#0f172a" />
+  <text x="46" y="742" class="badge-text" font-size="12">KALİTE, GÜVENLİK &amp; OTOMASYON:</text>
+  <text x="275" y="742" class="card-text" fill="#e2e8f0" style="fill:#e2e8f0;">Multi-Stage Dockerfile (non-root appuser &amp; HEALTHCHECK)</text>
+  <text x="640" y="742" class="card-text" fill="#94a3b8" style="fill:#94a3b8;">|</text>
+  <text x="658" y="742" class="card-text" fill="#e2e8f0" style="fill:#e2e8f0;">7 Katmanlı Test Paketi (72 Birim Testi)</text>
+  <text x="915" y="742" class="card-text" fill="#94a3b8" style="fill:#94a3b8;">|</text>
+  <text x="932" y="742" class="card-text" fill="#e2e8f0" style="fill:#e2e8f0;">GitHub Actions CI (Ruff + Unittest + Compose)</text>
+</svg>

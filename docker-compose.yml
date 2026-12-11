@@ -21,7 +21,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env dosyasinda tanimlanmalidir}
       POSTGRES_DB: ${DB_NAME:-churn_db}
     ports:
-      - "5432:5432"
+      - "${DB_EXTERNAL_PORT:-5434}:5432"
     volumes:
       # Konteyner silinse bile veritabanı kayıtlarının korunması için kalıcı volume
       - postgres_data:/var/lib/postgresql/data
@@ -41,7 +41,7 @@ services:
     container_name: churn_redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${REDIS_EXTERNAL_PORT:-6380}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
