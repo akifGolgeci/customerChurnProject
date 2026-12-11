@@ -10,6 +10,7 @@ CONTROLLER, GLOBAL HATA YAKALAYICI VE API CLIENT TESTLERİ (tests/test_controlle
 ==============================================================================
 """
 
+from datetime import date
 import unittest
 from unittest.mock import MagicMock
 
@@ -19,6 +20,12 @@ from app import create_app
 from src.controllers.customer_controller import create_customer_blueprint
 from src.exceptions.error_handlers import register_global_error_handlers
 from src.frontend.api_client import ChurnApiClient
+from src.frontend.date_picker import (
+    calculate_age,
+    clamp_year_month,
+    get_decade_years,
+    get_valid_dob_bounds,
+)
 from src.security.headers import register_security_headers
 from src.security.jwt_utils import create_access_token
 
@@ -164,6 +171,24 @@ class TestCustomerControllersAndErrorHandlers(unittest.TestCase):
         self.assertEqual(resp_405.status_code, 405)
         self.assertEqual(resp_405.get_json()["error_code"], "METHOD_NOT_ALLOWED")
 
+    def test_openapi_spec_exposes_bearer_auth_sliding_header_and_financial_caps(self):
+        resp = self.client.get("/api/openapi.json")
+        self.assertEqual(resp.status_code, 200)
+        spec = resp.get_json()
+
+        self.assertEqual(spec["openapi"], "3.1.0")
+        self.assertIn("BearerAuth", spec["components"]["securitySchemes"])
+        self.assertIn("X-Refreshed-Token", spec["components"]["headers"])
+
+        create_props = spec["components"]["schemas"]["CustomerCreateRequestDTO"]["properties"]
+        self.assertEqual(create_props["balance"]["maximum"], 100_000_000.0)
+        self.assertEqual(create_props["estimated_salary"]["maximum"], 50_000_000.0)
+
+        login_example = spec["paths"]["/api/auth/login"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]["example"]
+        self.assertNotEqual(login_example["password"], "Admin123!")
+
 
 class TestHealthEndpointStatesAndApiClient(unittest.TestCase):
     """İzole Flask Blueprint ile /api/health durumları ve ChurnApiClient testleri."""
@@ -221,6 +246,37 @@ class TestHealthEndpointStatesAndApiClient(unittest.TestCase):
         self.assertEqual(result.refreshed_token, "yeni-taze-token")
         self.assertEqual(client.access_token, "yeni-taze-token")
         self.assertEqual(captured, ["yeni-taze-token"])
+
+
+class TestTurkishDatePickerHelpers(unittest.TestCase):
+    """Özel Türkçe takvim ve 10'lu yıl seçici yardımcı fonksiyon testleri."""
+
+    def test_get_valid_dob_bounds_rolls_forward_with_calendar_year_and_leap_day(self):
+        min_2026, max_2026 = get_valid_dob_bounds(date(2026, 12, 11))
+        self.assertEqual(min_2026, date(1926, 1, 1))
+        self.assertEqual(max_2026, date(2008, 12, 11))
+
+        min_2027, max_2027 = get_valid_dob_bounds(date(2027, 1, 15))
+        self.assertEqual(min_2027, date(1927, 1, 1))
+        self.assertEqual(max_2027, date(2009, 1, 15))
+
+        min_leap, max_leap = get_valid_dob_bounds(date(2024, 2, 29))
+        self.assertEqual(min_leap, date(1924, 1, 1))
+        self.assertEqual(max_leap, date(2006, 2, 28))
+
+    def test_get_decade_years_and_clamp_year_month_and_age(self):
+        self.assertEqual(
+            get_decade_years(2000),
+            [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009],
+        )
+
+        min_dob, max_dob = date(1926, 1, 1), date(2008, 12, 11)
+        self.assertEqual(clamp_year_month(1920, 5, min_dob, max_dob), (1926, 1))
+        self.assertEqual(clamp_year_month(2010, 3, min_dob, max_dob), (2008, 12))
+        self.assertEqual(clamp_year_month(2000, 6, min_dob, max_dob), (2000, 6))
+
+        self.assertEqual(calculate_age(date(2000, 12, 12), date(2026, 12, 11)), 25)
+        self.assertEqual(calculate_age(date(2000, 12, 11), date(2026, 12, 11)), 26)
 
 
 if __name__ == "__main__":

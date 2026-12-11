@@ -11,6 +11,9 @@ her tarayıcı oturumuna özel olarak saklanır.
 ==============================================================================
 """
 
+import base64
+import json
+import time
 from typing import Any, Dict, Optional
 
 import streamlit as st
@@ -30,6 +33,31 @@ _SESSION_DATA_KEYS = (
     "overview_batch_msg",
     "overview_page",
 )
+
+
+def is_token_expired(
+    token: Optional[str], now_ts: Optional[float] = None
+) -> bool:
+    """
+    JWT payload'undaki `exp` zaman damgasını PyJWT bağımlılığı olmadan (stdlib base64)
+    okuyarak oturum süresinin dolup dolmadığını kontrol eder.
+    """
+    if not token or not isinstance(token, str):
+        return True
+    parts = token.split(".")
+    if len(parts) != 3:
+        return True
+
+    try:
+        # Base64URL padding'ini 4'ün katına tamamla
+        payload_b64 = parts[1] + ("=" * ((4 - len(parts[1]) % 4) % 4))
+        payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode("utf-8"))
+        exp = float(payload.get("exp", 0))
+    except (ValueError, TypeError, UnicodeDecodeError):
+        return True
+
+    current_ts = time.time() if now_ts is None else float(now_ts)
+    return current_ts >= exp
 
 
 def is_authenticated() -> bool:
@@ -83,7 +111,7 @@ def set_login_session(access_token: str, user: Dict[str, Any]) -> None:
 def clear_login_session(
     notice: Optional[str] = None, notice_type: str = "info"
 ) -> None:
-    """Çıkışta veya 15 dakikalık token süresi dolduğunda oturumu temizler."""
+    """Çıkışta veya 30 dakikalık token süresi dolduğunda oturumu temizler."""
     for key in _SESSION_DATA_KEYS:
         st.session_state.pop(key, None)
 
@@ -92,10 +120,26 @@ def clear_login_session(
         st.session_state["auth_notice_type"] = notice_type
 
 
+def enforce_session_timeout() -> bool:
+    """
+    Kullanıcı ekrana dokunmasa bile token `exp` süresi dolmuşsa oturumu temizler.
+    Oturum temizlendiyse True döner (çağıran yer `st.rerun()` ile Login'e atabilir).
+    """
+    if not is_authenticated():
+        return False
+    if is_token_expired(st.session_state.get("auth_token")):
+        clear_login_session(
+            notice="Oturum süreniz (30 dk hareketsizlik veya 2 saat üst sınır) dolduğu için otomatik çıkış yapıldı.",
+            notice_type="warning",
+        )
+        return True
+    return False
+
+
 def handle_api_error(result: ApiResult) -> None:
     """
     API hatalarını tek yerden yönetir:
-    - HTTP 401 gelirse 15 dakikalık token süresi dolmuş veya geçersiz demektir;
+    - HTTP 401 gelirse 30 dakikalık token süresi dolmuş veya geçersiz demektir;
       oturumu temizleyip otomatik Login ekranına döndürür.
     - Diğer hataları (`400`, `403`, `404`, `429` vb.) temiz Türkçe kutuda basar.
     """

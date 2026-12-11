@@ -33,7 +33,7 @@ def create_access_token(
 ) -> str:
     """
     Kullanıcı kimliği, rolü ve oturum başlangıç zamanını içeren imzalı HS256 JWT token üretir.
-    - Hareketsizlik süresi (varsayılan 15 dk) her aktif istekte ileri kaydırılır (Sliding Session).
+    - Hareketsizlik süresi (varsayılan 30 dk) her aktif istekte ileri kaydırılır (Sliding Session).
     - Mutlak oturum üst sınırı (varsayılan 120 dk) ilk giriş anı (`session_start`) üzerinden hesaplanır.
     """
     # Token zaman damgaları her zaman UTC saat diliminde hesaplanır
@@ -46,7 +46,7 @@ def create_access_token(
         minutes=SECURITY_CONFIG["jwt_absolute_timeout_minutes"]
     )
 
-    # .env'deki JWT_EXPIRATION_MINUTES (varsayılan 15 dk, mutlak üst sınır 120 dk)
+    # .env'deki JWT_EXPIRATION_MINUTES (varsayılan 30 dk, mutlak üst sınır 120 dk)
     sliding_exp = now + timedelta(minutes=SECURITY_CONFIG["jwt_expiration_minutes"])
 
     # İkisinden hangisi daha erkense onu al (2 saat sınırına yaklaşıldığında 15 dk taşmaz)
@@ -112,7 +112,7 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         )
         return dict(decoded)
     except jwt.ExpiredSignatureError:
-        # İmza doğru ama token'ın 15 dakikalık hareketsizlik veya 2 saatlik mutlak süresi dolmuş -> 401
+        # İmza doğru ama token'ın 30 dakikalık hareketsizlik veya 2 saatlik mutlak süresi dolmuş -> 401
         raise UnauthorizedError("Oturum süreniz doldu. Lütfen tekrar giriş yapın.")
     except jwt.InvalidTokenError:
         # Token bozuk, eksik, yanlış anahtarla imzalanmış veya değiştirilmiş -> 401

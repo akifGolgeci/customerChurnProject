@@ -38,7 +38,7 @@ def register_security_headers(app: Flask) -> None:
 
         # 4. Sliding Session (Kayan Oturum) Token Yenileme:
         # Kullanıcı kimliği doğrulanmış (`g.current_user` dolu) ve istek başarılıysa (2xx/3xx),
-        # hareketsizlik sayacını 15 dk sıfırlayan taze bir token üretip `X-Refreshed-Token`
+        # hareketsizlik sayacını 30 dk sıfırlayan taze bir token üretip `X-Refreshed-Token`
         # başlığıyla istemciye gönder. `/api/health` gibi halka açık endpoint'lerde
         # `g.current_user` oluşmadığı için arka plan sağlık kontrolleri oturumu sonsuz uzatmaz.
         current_user = getattr(g, "current_user", None)

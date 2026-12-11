@@ -25,6 +25,7 @@ from src.config.security_config import SECURITY_CONFIG, _require_env as _require
 from src.controllers.auth_controller import create_auth_blueprint
 from src.exceptions.error_handlers import register_global_error_handlers
 from src.exceptions.exceptions import UnauthorizedError
+from src.frontend.auth_state import is_token_expired
 from src.security.decorators import require_roles
 from src.security.headers import register_security_headers
 from src.security.jwt_utils import (
@@ -184,6 +185,14 @@ class TestSecurityGuardsHeadersAndRateLimiter(unittest.TestCase):
         )
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.get_json()["error_code"], "RATE_LIMIT_EXCEEDED")
+
+    def test_frontend_is_token_expired_checks_jwt_exp_without_backend_call(self):
+        fresh_token = create_access_token(1, "admin", "admin")
+        self.assertFalse(is_token_expired(fresh_token))
+        self.assertTrue(is_token_expired(fresh_token, now_ts=time.time() + 7200))
+        self.assertTrue(is_token_expired(None))
+        self.assertTrue(is_token_expired(""))
+        self.assertTrue(is_token_expired("bozuk.token"))
 
 
 class TestConfigFailFast(unittest.TestCase):

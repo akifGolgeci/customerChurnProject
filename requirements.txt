@@ -1,37 +1,11 @@
 # ==============================================================================
-# PROJE BAĞIMLILIKLARI (Dependencies)
+# PROJE BAĞIMLILIKLARI - YEREL GELİŞTİRME KURULUMU (requirements.txt)
 # ==============================================================================
-# Kurulum için terminalde şu komutu çalıştırın:
-# pip install -r requirements.txt
+# Docker tarafında `backend` ve `frontend` servisleri kendi hafif listelerini
+# (`requirements-backend.txt` ve `requirements-frontend.txt`) kurar.
+# Lokal geliştirme ortamında tek komutla her ikisini kurmak için:
+#     pip install -r requirements.txt
 # ==============================================================================
 
-# Veri İşleme ve Matematiksel Hesaplamalar
-pandas>=2.0.0
-numpy>=1.24.0
-
-# Veritabanı ve PostgreSQL Sürücüsü
-SQLAlchemy>=2.0.0
-psycopg2-binary>=2.9.0
-
-# Güvenlik ve Çevre Değişkenleri Yönetimi
-python-dotenv>=1.0.0
-
-# Makine Öğrenmesi Modelleri ve Metrikler
-scikit-learn>=1.3.0
-xgboost>=2.0.0
-joblib>=1.3.0
-
-# Backend Web API, DTO Validasyon, Swagger UI ve Redis Cache
-Flask>=3.0.0
-flask-cors>=4.0.0
-flask-swagger-ui>=4.11.1
-pydantic>=2.0.0
-redis>=5.0.0
-gunicorn>=22.0.0
-PyJWT>=2.9.0
-Flask-Limiter>=3.8.0
-
-# Frontend Arayüz ve Görselleştirme
-streamlit>=1.35.0
-requests>=2.31.0
-plotly>=5.20.0
+-r requirements-backend.txt
+-r requirements-frontend.txt

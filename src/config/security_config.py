@@ -43,7 +43,7 @@ _cors_origins = [origin.strip() for origin in _raw_origins.split(",") if origin.
 SECURITY_CONFIG = {
     "jwt_secret_key": _jwt_secret,
     "jwt_algorithm": "HS256",
-    "jwt_expiration_minutes": int(os.getenv("JWT_EXPIRATION_MINUTES", "15")),
+    "jwt_expiration_minutes": int(os.getenv("JWT_EXPIRATION_MINUTES", "30")),
     # Kayan oturum (sliding session) olsa bile kullanıcının toplam açık kalabileceği mutlak üst sınır (dk)
     "jwt_absolute_timeout_minutes": int(os.getenv("JWT_ABSOLUTE_TIMEOUT_MINUTES", "120")),
     "cors_origins": _cors_origins or ["http://localhost:8501"],

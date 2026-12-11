@@ -1,0 +1,13 @@
+# ==============================================================================
+# FRONTEND STREAMLIT ARAYÜZ BAĞIMLILIKLARI (requirements-frontend.txt)
+# ==============================================================================
+# Frontend konteyneri yalnızca HTTP üzerinden Backend API ile konuşur;
+# XGBoost, scikit-learn, Flask veya PostgreSQL sürücülerini içermez.
+# Böylece Docker Frontend imajı çok daha hafif kalır ve hızlı derlenir.
+# ==============================================================================
+
+streamlit==1.67.0
+requests==2.34.2
+plotly==7.2.0
+pandas==3.1.1
+python-dotenv==1.2.4

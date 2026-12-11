@@ -9,8 +9,8 @@ Bu ekran müşteri yaşam döngüsündeki 3 temel yazma işlemini yönetir:
 
 Yeni Öğreneceğimiz Streamlit Kavramları:
 - `st.tabs([...])`: Tek sayfa içinde 3 ayrı alt sekme (Ekle / Güncelle / Sil) oluşturur.
-- Dinamik `Gün / Ay / Yıl` `st.selectbox` seçicisi: `date.today()` üzerinden
-  otomatik 18–100 yaş yıl aralığı sunar ve API'ye `GG-AA-YYYY` metni gönderir.
+- Özel `st.popover` + `@st.fragment` Türkçe takvim (`date_picker.py`): Gerçek ay günleri
+  (31 Şubat imkansız), 10'lu yıl ızgarası (`◀ 1990 - 1999 ▶`) ve dinamik 18–100 yaş sınırı.
 - `st.metric(..., delta=...)`: Güncelleme sonrası eski risk ile yeni risk arasındaki
   farkı yukarı/aşağı okla görsel olarak gösterir.
 - `disabled=not confirm_delete`: Silme onayı işaretlenmeden silme butonunu kilitler.
@@ -23,6 +23,7 @@ import streamlit as st
 
 from src.frontend.api_client import ChurnApiClient
 from src.frontend.auth_state import handle_api_error, is_admin
+from src.frontend.date_picker import render_turkish_date_picker
 from src.frontend.formatters import (
     MAX_BALANCE,
     MAX_ESTIMATED_SALARY,
@@ -30,11 +31,6 @@ from src.frontend.formatters import (
     format_gender,
     format_percent_tr,
 )
-
-_TURKISH_MONTHS = [
-    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
-    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
-]
 
 
 def _render_create_tab(client: ChurnApiClient) -> None:
@@ -45,67 +41,82 @@ def _render_create_tab(client: ChurnApiClient) -> None:
         "aynı anda XGBoost modeli tarafından ilk churn tahmini üretilir."
     )
 
-    # Form içindeki hiçbir alana yazarken sayfa yenilenmez; yalnızca
-    # "Müşteriyi Kaydet ve Tahmin Üret" butonuna basılınca istek gider.
-    with st.form("create_customer_form"):
+    # `st.container(border=True)` formu görsel olarak çerçeveler ve içindeki
+    # `@st.fragment` takvim popover butonlarının doğrudan alanların arasında
+    # (Cinsiyet'in hemen üstünde) çalışabilmesini sağlar.
+    with st.container(border=True):
         left_col, right_col = st.columns(2)
 
         with left_col:
-            tc_no = st.text_input("T.C. Kimlik No (11 hane)", placeholder="Örn: 48291038472")
-            first_name = st.text_input("Ad", placeholder="Örn: Ahmet")
-            last_name = st.text_input("Soyad", placeholder="Örn: Yılmaz")
-            gender_tr = st.selectbox("Cinsiyet", options=["Erkek", "Kadın"])
-            # Her yeni yılda alt/üst yaş sınırları bugünün tarihine göre otomatik kayar
-            today = date.today()
-            max_birth_year = today.year - 18   # 2026 -> 2008, 2027 -> 2009
-            min_birth_year = today.year - 100  # 2026 -> 1926, 2027 -> 1927
-            birth_years = list(range(max_birth_year, min_birth_year - 1, -1))
-            default_year_idx = birth_years.index(1990) if 1990 in birth_years else 0
-
-            st.caption(f"Doğum Tarihi ({min_birth_year} - {max_birth_year} | 18 - 100 yaş)")
-            day_col, month_col, year_col = st.columns([0.85, 1.35, 1.0])
-            with day_col:
-                dob_day = st.selectbox("Gün", options=list(range(1, 32)), index=14, key="create_dob_day")
-            with month_col:
-                dob_month_name = st.selectbox("Ay", options=_TURKISH_MONTHS, index=4, key="create_dob_month")
-            with year_col:
-                dob_year = st.selectbox("Yıl", options=birth_years, index=default_year_idx, key="create_dob_year")
-            city = st.text_input("Şehir", value="İstanbul")
+            tc_no = st.text_input(
+                "T.C. Kimlik No (11 hane)",
+                placeholder="Örn: 48291038472",
+                key="create_tc_no",
+            )
+            first_name = st.text_input("Ad", placeholder="Örn: Ahmet", key="create_first_name")
+            last_name = st.text_input("Soyad", placeholder="Örn: Yılmaz", key="create_last_name")
+            render_turkish_date_picker(
+                label="Doğum Tarihi (18 - 100 yaş)",
+                key_prefix="create_dob",
+                default_date=date(1990, 5, 15),
+            )
+            gender_tr = st.selectbox(
+                "Cinsiyet", options=["Erkek", "Kadın"], key="create_gender"
+            )
+            city = st.text_input("Şehir", value="İstanbul", key="create_city")
 
         with right_col:
-            credit_score = st.number_input("Kredi Skoru (300 - 850)", min_value=300, max_value=850, value=650, step=1)
+            credit_score = st.number_input(
+                "Kredi Skoru (300 - 850)",
+                min_value=300,
+                max_value=850,
+                value=650,
+                step=1,
+                key="create_credit_score",
+            )
             balance = st.number_input(
                 "Hesap Bakiyesi (TL)",
                 min_value=0.0,
                 max_value=MAX_BALANCE,
                 value=50000.0,
                 step=1000.0,
+                key="create_balance",
             )
-            tenure = st.number_input("Çalışma Yılı (0 - 50)", min_value=0, max_value=50, value=2, step=1)
-            num_of_products = st.number_input("Ürün Sayısı (1 - 10)", min_value=1, max_value=10, value=1, step=1)
+            tenure = st.number_input(
+                "Çalışma Yılı (0 - 50)",
+                min_value=0,
+                max_value=50,
+                value=2,
+                step=1,
+                key="create_tenure",
+            )
+            num_of_products = st.number_input(
+                "Ürün Sayısı (1 - 10)",
+                min_value=1,
+                max_value=10,
+                value=1,
+                step=1,
+                key="create_num_of_products",
+            )
             estimated_salary = st.number_input(
                 "Yıllık Maaş (TL)",
                 min_value=0.0,
                 max_value=MAX_ESTIMATED_SALARY,
                 value=60000.0,
                 step=1000.0,
+                key="create_estimated_salary",
             )
-            has_credit_card = st.checkbox("Kredi Kartı Var", value=True)
-            is_active_member = st.checkbox("Aktif Üye", value=True)
+            has_credit_card = st.checkbox("Kredi Kartı Var", value=True, key="create_has_cc")
+            is_active_member = st.checkbox("Aktif Üye", value=True, key="create_is_active")
 
-        submitted = st.form_submit_button("Müşteriyi Kaydet ve Tahmin Üret", use_container_width=True)
+        submitted = st.button(
+            "Müşteriyi Kaydet ve Tahmin Üret",
+            key="create_customer_submit_btn",
+            use_container_width=True,
+        )
 
     if submitted:
-        # Seçilen Gün/Ay/Yıl değerinin (ör. 30 Şubat gibi) gerçek takvim günü olduğunu doğrula
-        dob_month = _TURKISH_MONTHS.index(dob_month_name) + 1
-        try:
-            dob = date(int(dob_year), dob_month, int(dob_day))
-        except ValueError:
-            st.error(
-                f"Seçtiğiniz tarih ({dob_day:02d} {dob_month_name} {dob_year}) takvimde geçerli değil. "
-                "Lütfen seçili ay için geçerli bir gün seçin."
-            )
-            return
+        dob = st.session_state.get("create_dob_value", date(1990, 5, 15))
 
         # API kontratına uygun sözlük hazırla (Erkek/Kadın -> Male/Female, tarih -> GG-AA-YYYY)
         payload = {

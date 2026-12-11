@@ -1,0 +1,34 @@
+# ==============================================================================
+# BACKEND REST API & ML BAĞIMLILIKLARI (requirements-backend.txt)
+# ==============================================================================
+# Neden Sürüm Sabitleme (==) Yapıyoruz?
+# `models/*.joblib` içindeki eğitilmiş XGBoost + scikit-learn Pipeline dosyaları,
+# eğitildiği kütüphane sürümleri değişirse yükleme sırasında kırılabilir (pickle
+# uyuşmazlığı). Bu yüzden tüm çekirdek paketler tam sürümle sabitlenmiştir.
+# ==============================================================================
+
+# Veri İşleme ve Matematiksel Hesaplamalar
+pandas==3.1.1
+numpy==2.5.5
+
+# Makine Öğrenmesi Modelleri ve Pipeline Artefaktları
+scikit-learn==1.9.1
+xgboost==3.4.1
+joblib==1.6.0
+
+# Veritabanı ve PostgreSQL Sürücüsü
+SQLAlchemy==2.1.9
+psycopg2-binary==2.9.13
+
+# Çevre Değişkenleri Yönetimi
+python-dotenv==1.2.4
+
+# Backend Web API, DTO Validasyon, Güvenlik, Swagger UI ve Redis Cache
+Flask==3.1.3
+flask-cors==6.0.5
+flask-swagger-ui==5.36.0
+pydantic==2.14.4
+redis==8.2.0
+gunicorn==27.0.1
+PyJWT==2.15.1
+Flask-Limiter==4.1.1

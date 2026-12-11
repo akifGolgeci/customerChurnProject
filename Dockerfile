@@ -1,9 +1,9 @@
 # ==============================================================================
 # MULTI-STAGE DOCKERFILE (Backend Flask/Gunicorn + Frontend Streamlit)
 # ==============================================================================
-# Tek bir Dockerfile üzerinden iki ayrı hedef (target) üretilir:
-#   - `backend`  : 5000 portunda Gunicorn WSGI sunucusuyla Flask REST API
-#   - `frontend` : 8501 portunda Streamlit kullanıcı arayüzü
+# Tek bir Dockerfile üzerinden iki ayrı ve bağımsız optimize hedef (target) üretilir:
+#   - `backend`  : 5000 portunda Gunicorn WSGI + XGBoost ML + PostgreSQL/Redis
+#   - `frontend` : 8501 portunda Streamlit arayüzü (XGBoost/DB paketi içermez!)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -24,40 +24,40 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Konteyner içindeki çalışma dizinini /app olarak belirle
 WORKDIR /app
 
-# Kritik Linux Bağımlılığı:
-# XGBoost kütüphanesi çok çekirdekli çalışma (OpenMP) için `libgomp1` sistem
-# kütüphanesine ihtiyaç duyar. `-slim` imajda bulunmadığı için ekliyoruz.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
-
-# Docker Katman Önbelleği (Layer Caching) Optimizasyonu:
-# Önce sadece requirements.txt kopyalanıp bağımlılıklar kurulur.
-# Böylece kodlarda küçük bir değişiklik yaptığımızda Docker tüm kütüphaneleri
-# sıfırdan kurmak yerine önbellekten kullanır.
-COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
-
 # Güvenlik En İyi Pratiği (Non-Root User):
 # Uygulamayı konteyner içinde tam yetkili `root` yerine kısıtlı `appuser`
 # kullanıcısıyla çalıştırıyoruz (olası güvenlik açıklarında etkiyi sınırlar).
 RUN useradd --create-home --shell /bin/bash appuser
 
-# Uygulama kaynak kodlarını, kurulum betiklerini ve eğitilmiş ML modellerini
+
+# ------------------------------------------------------------------------------
+# AŞAMA 2: BACKEND HEDEFİ (Flask REST API + Gunicorn + XGBoost ML)
+# ------------------------------------------------------------------------------
+FROM base AS backend
+
+# Kritik Linux Bağımlılığı:
+# XGBoost kütüphanesi çok çekirdekli çalışma (OpenMP) için `libgomp1` sistem
+# kütüphanesine ihtiyaç duyar. Yalnızca backend aşamasında kurulur; frontend
+# imajına gereksiz sistem paketi eklenmez.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Docker Katman Önbelleği (Layer Caching) Optimizasyonu:
+# Önce sadece requirements-backend.txt kopyalanıp bağımlılıklar kurulur.
+# Kod değiştiğinde tüm ML kütüphaneleri sıfırdan kurulmaz, önbellekten gelir.
+COPY requirements-backend.txt .
+RUN pip install --upgrade pip && pip install -r requirements-backend.txt
+
+# Backend kaynak kodlarını, kurulum betiklerini ve eğitilmiş ML modellerini
 # `appuser` sahipliğiyle konteyner içine kopyala
 COPY --chown=appuser:appuser app.py ./
 COPY --chown=appuser:appuser src ./src
 COPY --chown=appuser:appuser scripts ./scripts
 COPY --chown=appuser:appuser models ./models
 
-# Bundan sonraki tüm komutları yetkisiz `appuser` kullanıcısı ile çalıştır
+# Yetkisiz `appuser` kullanıcısına geç
 USER appuser
-
-
-# ------------------------------------------------------------------------------
-# AŞAMA 2: BACKEND HEDEFİ (Flask REST API + Gunicorn WSGI)
-# ------------------------------------------------------------------------------
-FROM base AS backend
 
 # Flask REST API'nin dinleyeceği portu belgele
 EXPOSE 5000
@@ -75,9 +75,21 @@ CMD ["sh", "-c", "python scripts/bootstrap_db.py && exec gunicorn --workers 2 --
 
 
 # ------------------------------------------------------------------------------
-# AŞAMA 3: FRONTEND HEDEFİ (Streamlit Arayüzü)
+# AŞAMA 3: FRONTEND HEDEFİ (Hafif Streamlit Arayüzü — ML/DB Paketi Yok)
 # ------------------------------------------------------------------------------
 FROM base AS frontend
+
+# Yalnızca Streamlit, Requests ve Plotly bağımlılıklarını kur (XGBoost/DB yok!)
+COPY requirements-frontend.txt .
+RUN pip install --upgrade pip && pip install -r requirements-frontend.txt
+
+# Frontend konteyneri yalnızca HTTP API istemcisi olarak çalışır; backend
+# kodları veya `.joblib` model dosyaları bu imaja hiç kopyalanmaz.
+COPY --chown=appuser:appuser src/__init__.py ./src/__init__.py
+COPY --chown=appuser:appuser src/frontend ./src/frontend
+
+# Yetkisiz `appuser` kullanıcısına geç
+USER appuser
 
 # Streamlit web arayüzünün dinleyeceği portu belgele
 EXPOSE 8501

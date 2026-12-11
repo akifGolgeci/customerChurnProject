@@ -90,7 +90,12 @@ def build_openapi_spec() -> Dict:
             "version": "1.0.0",
             "description": (
                 "PostgreSQL (3NF), Redis Cache (Fallback), XGBoost ML Pipeline ve "
-                "Katmanlı Flask Mimarisi ile geliştirilmiş kurumsal bankacılık API dokümantasyonu."
+                "Katmanlı Flask Mimarisi ile geliştirilmiş kurumsal bankacılık API dokümantasyonu.\n\n"
+                "**Güvenlik & Oturum Politikası:**\n"
+                "- JWT Bearer Kimlik Doğrulama + Rol Bazlı Yetkilendirme (`admin` ve `analyst`)\n"
+                "- Sliding Session: 30 dk hareketsizlik süresi (başarılı korumalı isteklerde "
+                "`X-Refreshed-Token` başlığı ile yenilenir, mutlak üst sınır 120 dk)\n"
+                "- Brute-force koruması: IP başına genel 200/dk, `/api/auth/login` 10/dk limit"
             ),
         },
         "servers": [{"url": "/", "description": "Aktif Sunucu"}],
@@ -100,7 +105,19 @@ def build_openapi_spec() -> Dict:
                     "type": "http",
                     "scheme": "bearer",
                     "bearerFormat": "JWT",
-                    "description": "POST /api/auth/login ile alınan JWT token'ı girin (yalnızca token metni).",
+                    "description": (
+                        "POST /api/auth/login ile alınan JWT token'ı girin (yalnızca token metni). "
+                        "Oturum 30 dk hareketsizliğe kadar X-Refreshed-Token ile yenilenir (mutlak tavan: 120 dk)."
+                    ),
+                }
+            },
+            "headers": {
+                "X-Refreshed-Token": {
+                    "description": (
+                        "Sliding Session (30 dk hareketsizlik / 120 dk mutlak tavan): "
+                        "Başarılı korumalı isteklerde dönen yenilenmiş JWT Bearer token."
+                    ),
+                    "schema": {"type": "string"},
                 }
             },
             "schemas": _extract_pydantic_schemas(dto_models),
@@ -125,7 +142,7 @@ def build_openapi_spec() -> Dict:
                         "content": {
                             "application/json": {
                                 "schema": {"$ref": "#/components/schemas/LoginRequestDTO"},
-                                "example": {"username": "admin", "password": "Admin123!"},
+                                "example": {"username": "admin", "password": "<admin_sifreniz>"},
                             }
                         },
                     },
@@ -147,6 +164,9 @@ def build_openapi_spec() -> Dict:
                     "responses": {
                         "200": {
                             "description": "Token içindeki kullanıcı kimliği ve rolü",
+                            "headers": {
+                                "X-Refreshed-Token": {"$ref": "#/components/headers/X-Refreshed-Token"}
+                            },
                             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserInfoDTO"}}},
                         },
                         "401": {"description": "Token eksik, geçersiz veya süresi dolmuş"},

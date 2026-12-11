@@ -53,6 +53,7 @@ from typing import Optional
 from src.frontend.api_client import ChurnApiClient
 from src.frontend.auth_state import (
     clear_login_session,
+    enforce_session_timeout,
     get_current_user,
     get_session_api_client,
     is_admin,
@@ -89,6 +90,11 @@ st.markdown(
         text-overflow: clip !important;
         overflow-wrap: break-word !important;
     }
+    [data-testid="stPopoverBody"] button {
+        padding: 0.25rem 0.15rem !important;
+        min-height: 2.05rem !important;
+        font-size: 0.86rem !important;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -106,6 +112,12 @@ st.markdown(
 @st.fragment(run_every=60)
 def _render_health_panel(base_url: str) -> None:
     """4 bileşenin (Flask API, PostgreSQL, XGBoost, Redis) durumunu aynı anda gösterir."""
+    # Kullanıcı ekrana hiç dokunmasa bile 30 dk hareketsizlik (veya 2 saat üst sınır)
+    # dolduğunda oturumu kapat ve tüm uygulamayı Login ekranına yönlendir.
+    if enforce_session_timeout():
+        st.rerun(scope="app")
+        return
+
     health = _fetch_health_status(base_url)
     health_data = health.get("data")
 
@@ -193,9 +205,9 @@ def _render_login_screen(client: ChurnApiClient) -> None:
 
     with center_col:
         st.title("🏦 Banka Churn Tahmin Sistemi")
-        st.caption("Personel Girişi — Yetkili Banka Oturumu (15 dk)")
+        st.caption("Personel Girişi — Yetkili Banka Oturumu (30 dk)")
 
-        # Çıkış yapıldıysa veya 15 dakikalık token süresi dolduysa bilgi bandı göster
+        # Çıkış yapıldıysa veya 30 dakikalık token süresi dolduysa bilgi bandı göster
         notice = st.session_state.get("auth_notice")
         notice_type = st.session_state.get("auth_notice_type", "info")
         if notice:
@@ -279,6 +291,7 @@ def _render_sidebar(client: ChurnApiClient) -> Optional[str]:
 
 def main() -> None:
     """Uygulama akışını yöneten ana fonksiyon (Auth Kapısı + Sayfa Yönlendirici)."""
+    enforce_session_timeout()
     client = get_session_api_client()
     selected_page = _render_sidebar(client)
 
