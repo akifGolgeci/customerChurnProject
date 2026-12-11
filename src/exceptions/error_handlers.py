@@ -81,6 +81,14 @@ def register_global_error_handlers(app: Flask) -> None:
             message="Bu endpoint için kullanılan HTTP metodu desteklenmiyor.",
         )
 
+    @app.errorhandler(429)
+    def handle_rate_limit_exceeded(error):
+        return _build_error_response(
+            status_code=429,
+            error_code="RATE_LIMIT_EXCEEDED",
+            message="Çok fazla istek gönderildi. Lütfen kısa bir süre bekleyip tekrar deneyin.",
+        )
+
     @app.errorhandler(Exception)
     def handle_unexpected_exception(error: Exception):
         """Beklenmeyen sistem hatalarında iç detayları gizler, sunucu loguna yazar."""

@@ -90,9 +90,11 @@ import sys
 import numpy as np
 import pandas as pd
 from sqlalchemy import create_engine, text
+from werkzeug.security import generate_password_hash
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.config.db_config import get_connection_string
+from src.config.security_config import SECURITY_CONFIG
 
 # Türkçe İsim ve Soyisim Havuzları (Cinsiyete Göre Eşleşecek)
 MALE_NAMES = [
@@ -159,6 +161,16 @@ def create_database_schema(engine):
     );
     """
 
+    create_users_table = """
+    CREATE TABLE IF NOT EXISTS users (
+        user_id SERIAL PRIMARY KEY,
+        username VARCHAR(50) UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'analyst')),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """
+
     create_indexes_query = """
     CREATE INDEX IF NOT EXISTS idx_accounts_is_churned ON customer_accounts(is_churned);
     CREATE INDEX IF NOT EXISTS idx_accounts_is_active ON customer_accounts(is_active_member);
@@ -171,11 +183,37 @@ def create_database_schema(engine):
         connection.execute(text(create_customers_table))
         connection.execute(text(create_accounts_table))
         connection.execute(text(create_predictions_table))
+        connection.execute(text(create_users_table))
 
         print("[*] B-Tree performans indeksleri kontrol ediliyor...")
         connection.execute(text(create_indexes_query))
     
     print("[+] Veritabanı şeması ve ilişkileri güvende ve hazır.")
+
+
+def seed_default_users(engine):
+    """Varsayılan 'admin' ve 'analyst' kullanıcılarını hash'lenmiş şifreyle (yoksa) oluşturur."""
+    default_users = [
+        {
+            "username": "admin",
+            "password_hash": generate_password_hash(SECURITY_CONFIG["default_admin_password"]),
+            "role": "admin",
+        },
+        {
+            "username": "analyst",
+            "password_hash": generate_password_hash(SECURITY_CONFIG["default_analyst_password"]),
+            "role": "analyst",
+        },
+    ]
+    insert_user_sql = text("""
+        INSERT INTO users (username, password_hash, role)
+        VALUES (:username, :password_hash, :role)
+        ON CONFLICT (username) DO NOTHING;
+    """)
+    with engine.begin() as connection:
+        for user in default_users:
+            connection.execute(insert_user_sql, user)
+    print("[+] Varsayılan sistem kullanıcıları ('admin', 'analyst') kontrol edildi.")
 
 def generate_unique_tc_numbers(count=10000, seed=42):
     """11 haneli, asla 0 ile başlamayan benzersiz T.C. Kimlik Numaraları üretir."""
@@ -282,6 +320,7 @@ if __name__ == "__main__":
 
     # 1. 3NF Şema ve İndeksleri Kur (Varsa dokunmaz, sıfırdan kuruyorsa açar)
     create_database_schema(engine)
+    seed_default_users(engine)
 
     # 2. Veritabanında mevcut veri olup olmadığını kontrol et
     with engine.connect() as conn:

@@ -12,13 +12,18 @@ query doğrulamasını, finansal truncation davranışını ve ChurnService dina
 import unittest
 from unittest.mock import MagicMock
 from pydantic import ValidationError
+from werkzeug.security import generate_password_hash
 
 from app import create_app
+from src.dtos.auth_dto import LoginRequestDTO
 from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
     CustomerUpdateRequestDTO,
 )
 from src.dtos.prediction_dto import PredictSimulationRequestDTO
+from src.exceptions.exceptions import UnauthorizedError
+from src.security.jwt_utils import create_access_token
+from src.services.auth_service import AuthService
 from src.services.churn_service import ChurnService
 from src.services.customer_service import CustomerService
 
@@ -130,37 +135,47 @@ class TestControllerAndChurnService(unittest.TestCase):
     def setUpClass(cls):
         cls.app = create_app()
         cls.client = cls.app.test_client()
+        cls.admin_headers = {
+            "Authorization": f"Bearer {create_access_token(1, 'admin', 'admin')}"
+        }
+        cls.analyst_headers = {
+            "Authorization": f"Bearer {create_access_token(2, 'analyst', 'analyst')}"
+        }
 
     def test_risky_customers_rejects_non_numeric_query_params(self):
-        resp = self.client.get("/api/customers/risky?page=abc")
+        resp = self.client.get("/api/customers/risky?page=abc", headers=self.admin_headers)
         self.assertEqual(resp.status_code, 400)
         body = resp.get_json()
         self.assertEqual(body["error_code"], "VALIDATION_ERROR")
 
     def test_all_customers_rejects_invalid_pagination_params(self):
-        resp_bad_page = self.client.get("/api/customers?page=abc")
+        resp_bad_page = self.client.get("/api/customers?page=abc", headers=self.admin_headers)
         self.assertEqual(resp_bad_page.status_code, 400)
         self.assertEqual(resp_bad_page.get_json()["error_code"], "VALIDATION_ERROR")
 
-        resp_bad_limit = self.client.get("/api/customers?limit=0")
+        resp_bad_limit = self.client.get("/api/customers?limit=0", headers=self.admin_headers)
         self.assertEqual(resp_bad_limit.status_code, 400)
         self.assertEqual(resp_bad_limit.get_json()["error_code"], "VALIDATION_ERROR")
 
     def test_all_customers_rejects_invalid_risk_range_params(self):
-        resp_non_num = self.client.get("/api/customers?min_risk=abc")
+        resp_non_num = self.client.get("/api/customers?min_risk=abc", headers=self.admin_headers)
         self.assertEqual(resp_non_num.status_code, 400)
         self.assertEqual(resp_non_num.get_json()["error_code"], "VALIDATION_ERROR")
 
-        resp_inverted = self.client.get("/api/customers?min_risk=0.8&max_risk=0.3")
+        resp_inverted = self.client.get(
+            "/api/customers?min_risk=0.8&max_risk=0.3", headers=self.admin_headers
+        )
         self.assertEqual(resp_inverted.status_code, 400)
         self.assertEqual(resp_inverted.get_json()["error_code"], "VALIDATION_ERROR")
 
-        resp_out_of_bounds = self.client.get("/api/customers?max_risk=1.5")
+        resp_out_of_bounds = self.client.get("/api/customers?max_risk=1.5", headers=self.admin_headers)
         self.assertEqual(resp_out_of_bounds.status_code, 400)
         self.assertEqual(resp_out_of_bounds.get_json()["error_code"], "VALIDATION_ERROR")
 
     def test_all_customers_returns_multiple_errors_at_once(self):
-        resp = self.client.get("/api/customers?page=abc&limit=0&min_risk=2.0")
+        resp = self.client.get(
+            "/api/customers?page=abc&limit=0&min_risk=2.0", headers=self.admin_headers
+        )
         self.assertEqual(resp.status_code, 400)
         body = resp.get_json()
         self.assertEqual(body["error_code"], "VALIDATION_ERROR")
@@ -169,14 +184,16 @@ class TestControllerAndChurnService(unittest.TestCase):
         self.assertEqual(error_fields, {"page", "limit", "min_risk"})
 
     def test_all_customers_rejects_invalid_risk_level(self):
-        resp = self.client.get("/api/customers?risk_level=critical")
+        resp = self.client.get("/api/customers?risk_level=critical", headers=self.admin_headers)
         self.assertEqual(resp.status_code, 400)
         body = resp.get_json()
         self.assertEqual(body["error_code"], "VALIDATION_ERROR")
         self.assertEqual(body["errors"][0]["field"], "risk_level")
 
     def test_history_rejects_invalid_pagination_params(self):
-        resp = self.client.get("/api/customers/1/history?page=0&limit=500")
+        resp = self.client.get(
+            "/api/customers/1/history?page=0&limit=500", headers=self.admin_headers
+        )
         self.assertEqual(resp.status_code, 400)
         body = resp.get_json()
         self.assertEqual(body["error_code"], "VALIDATION_ERROR")
@@ -184,14 +201,24 @@ class TestControllerAndChurnService(unittest.TestCase):
         self.assertEqual(error_fields, {"page", "limit"})
 
     def test_lookup_rejects_invalid_tc_and_dual_params(self):
-        resp_invalid = self.client.get("/api/customers/lookup?tc_no=123")
+        resp_invalid = self.client.get(
+            "/api/customers/lookup?tc_no=123", headers=self.analyst_headers
+        )
         self.assertEqual(resp_invalid.status_code, 400)
 
-        resp_both = self.client.get("/api/customers/lookup?tc_no=48291038472&customer_id=1")
+        resp_both = self.client.get(
+            "/api/customers/lookup?tc_no=48291038472&customer_id=1",
+            headers=self.analyst_headers,
+        )
         self.assertEqual(resp_both.status_code, 400)
 
     def test_post_empty_body_returns_400_not_500(self):
-        resp = self.client.post("/api/customers", data="", content_type="application/json")
+        resp = self.client.post(
+            "/api/customers",
+            data="",
+            content_type="application/json",
+            headers=self.admin_headers,
+        )
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.get_json()["error_code"], "BUSINESS_VALIDATION_ERROR")
 
@@ -200,9 +227,47 @@ class TestControllerAndChurnService(unittest.TestCase):
             "/api/customers/1",
             json={"balans": 5000},
             content_type="application/json",
+            headers=self.admin_headers,
         )
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.get_json()["error_code"], "VALIDATION_ERROR")
+
+    def test_protected_endpoint_without_token_returns_401(self):
+        resp = self.client.get("/api/customers")
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.get_json()["error_code"], "UNAUTHORIZED")
+
+    def test_protected_endpoint_with_invalid_token_returns_401(self):
+        resp = self.client.get(
+            "/api/customers",
+            headers={"Authorization": "Bearer bozuk.token.degeri"},
+        )
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.get_json()["error_code"], "UNAUTHORIZED")
+
+    def test_analyst_cannot_create_update_delete_or_rescore_returns_403(self):
+        for method, path, body in [
+            ("post", "/api/customers", {}),
+            ("put", "/api/customers/1", {"balance": 100.0}),
+            ("delete", "/api/customers/1", None),
+            ("post", "/api/customers/1/predict", None),
+            ("post", "/api/customers/predict-all", None),
+        ]:
+            resp = getattr(self.client, method)(
+                path,
+                json=body,
+                headers=self.analyst_headers,
+            )
+            self.assertEqual(resp.status_code, 403, f"Beklenen 403 -> {method.upper()} {path}")
+            self.assertEqual(resp.get_json()["error_code"], "FORBIDDEN")
+
+    def test_auth_me_returns_current_user_and_security_headers(self):
+        resp = self.client.get("/api/auth/me", headers=self.analyst_headers)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json()["username"], "analyst")
+        self.assertEqual(resp.get_json()["role"], "analyst")
+        self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
 
     def test_churn_service_loads_dynamic_feature_importances(self):
         service = ChurnService()
@@ -388,6 +453,24 @@ class TestCustomerServiceMocked(unittest.TestCase):
         cache.invalidate_all_customers.assert_called_once()
         self.assertEqual(result.total_scored, 2)
         self.assertEqual(result.risky_count, 1)
+
+    def test_auth_service_login_success_and_wrong_password(self):
+        user_repo = MagicMock()
+        user_repo.get_by_username.return_value = {
+            "user_id": 1,
+            "username": "admin",
+            "password_hash": generate_password_hash("Admin123!"),
+            "role": "admin",
+        }
+
+        auth_service = AuthService(user_repository=user_repo)
+        ok_resp = auth_service.login(LoginRequestDTO(username="admin", password="Admin123!"))
+        self.assertEqual(ok_resp.token_type, "Bearer")
+        self.assertEqual(ok_resp.user.role, "admin")
+        self.assertTrue(len(ok_resp.access_token) > 20)
+
+        with self.assertRaises(UnauthorizedError):
+            auth_service.login(LoginRequestDTO(username="admin", password="YanlisSifre"))
 
 
 if __name__ == "__main__":

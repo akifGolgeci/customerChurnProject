@@ -24,6 +24,7 @@ from src.dtos.prediction_dto import (
 from src.validations.validators import TC_NO_PATTERN
 from src.exceptions.exceptions import BusinessValidationError
 from src.repositories.customer_repository import CustomerRepository
+from src.security.decorators import require_auth, require_roles
 from src.services.churn_service import ChurnService
 from src.services.customer_service import CustomerService
 
@@ -120,8 +121,9 @@ def create_customer_blueprint(
             },
         }), http_code
 
-    # 2. TEKİL MÜŞTERİ SORGULAMA (T.C. No veya Müşteri ID ile)
+    # 2. TEKİL MÜŞTERİ SORGULAMA (T.C. No veya Müşteri ID ile) -> admin + analyst
     @api_bp.route("/customers/lookup", methods=["GET"])
+    @require_auth
     def lookup_customer():
         raw_tc = request.args.get("tc_no")
         raw_id = request.args.get("customer_id")
@@ -148,8 +150,9 @@ def create_customer_blueprint(
         response_dto = customer_service.lookup_customer(tc_no=tc_no, customer_id=customer_id)
         return jsonify(response_dto.model_dump()), 200
 
-    # 3. MÜŞTERİNİN GEÇMİŞ TAHMİN TARİHÇESİ (Timeline + Paging)
+    # 3. MÜŞTERİNİN GEÇMİŞ TAHMİN TARİHÇESİ (Timeline + Paging) -> admin + analyst
     @api_bp.route("/customers/<int:customer_id>/history", methods=["GET"])
+    @require_auth
     def get_customer_history(customer_id: int):
         query_dto = PredictionHistoryQueryDTO(**_extract_query_dict("page", "limit"))
         response_dto = customer_service.get_prediction_history(
@@ -157,8 +160,9 @@ def create_customer_blueprint(
         )
         return jsonify(response_dto.model_dump()), 200
 
-    # 4. TOPLU RİSKLİ MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging - Varsayılan: 50 kayıt)
+    # 4. TOPLU RİSKLİ MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging) -> admin + analyst
     @api_bp.route("/customers/risky", methods=["GET"])
+    @require_auth
     def get_risky_customers():
         query_dto = RiskyCustomersQueryDTO(**_extract_query_dict("page", "limit"))
         response_dto = customer_service.get_risky_customers(
@@ -166,8 +170,9 @@ def create_customer_blueprint(
         )
         return jsonify(response_dto.model_dump()), 200
 
-    # 4B. TÜM MÜŞTERİLER LİSTESİ (Sayfalamalı / Paging + Risk Seviyesi + Risk Aralığı Filtresi)
+    # 4B. TÜM MÜŞTERİLER LİSTESİ (Sayfalamalı + Risk Filtreli) -> admin + analyst
     @api_bp.route("/customers", methods=["GET"])
+    @require_auth
     def get_all_customers():
         query_dto = CustomerListQueryDTO(
             **_extract_query_dict("page", "limit", "min_risk", "max_risk", "risk_level")
@@ -181,8 +186,9 @@ def create_customer_blueprint(
         )
         return jsonify(response_dto.model_dump()), 200
 
-    # 5. YENİ MÜŞTERİ EKLEME (3 Tabloya ACID Transaction + İlk ML Tahmini)
+    # 5. YENİ MÜŞTERİ EKLEME (ACID Transaction + İlk ML Tahmini) -> YALNIZCA admin
     @api_bp.route("/customers", methods=["POST"])
+    @require_roles("admin")
     def create_customer():
         payload = _get_valid_json_body()
         # Pydantic DTO tüm alanları (tc_no, GG-AA-YYYY doğum tarihi, 18 yaş, whitespace) doğrular
@@ -190,36 +196,41 @@ def create_customer_blueprint(
         response_dto = customer_service.create_customer(request_dto)
         return jsonify(response_dto.model_dump()), 201
 
-    # 6. MÜŞTERİ GÜNCELLEME (Sadece o müşteri için ML çalışır, tarihçeye yeni satır ekler, Cache siler)
+    # 6. MÜŞTERİ GÜNCELLEME (ML yeniden çalışır + Cache siler) -> YALNIZCA admin
     @api_bp.route("/customers/<int:customer_id>", methods=["PUT"])
+    @require_roles("admin")
     def update_customer(customer_id: int):
         payload = _get_valid_json_body()
         request_dto = CustomerUpdateRequestDTO(**payload)
         response_dto = customer_service.update_customer(customer_id, request_dto)
         return jsonify(response_dto.model_dump()), 200
 
-    # 7. MÜŞTERİ SİLME (CASCADE ile hesap/tahmin siler + Cache temizler)
+    # 7. MÜŞTERİ SİLME (CASCADE siler + Cache temizler) -> YALNIZCA admin
     @api_bp.route("/customers/<int:customer_id>", methods=["DELETE"])
+    @require_roles("admin")
     def delete_customer(customer_id: int):
         response_dto = customer_service.delete_customer(customer_id)
         return jsonify(response_dto.model_dump()), 200
 
-    # 8. CANLI CHURN SİMÜLASYONU (DB'ye kaydetmez, Grafik için Risk Faktörleri döner)
+    # 8. CANLI CHURN SİMÜLASYONU (DB'ye kaydetmez) -> admin + analyst
     @api_bp.route("/predict", methods=["POST"])
+    @require_auth
     def simulate_prediction():
         payload = _get_valid_json_body()
         request_dto = PredictSimulationRequestDTO(**payload)
         response_dto = churn_service.simulate_with_chart_data(request_dto)
         return jsonify(response_dto.model_dump()), 200
 
-    # 9. TEKİL MÜŞTERİ İÇİN İSTEĞE BAĞLI YENİDEN SKORLAMA
+    # 9. TEKİL MÜŞTERİ İÇİN İSTEĞE BAĞLI YENİDEN SKORLAMA -> YALNIZCA admin
     @api_bp.route("/customers/<int:customer_id>/predict", methods=["POST"])
+    @require_roles("admin")
     def rescore_customer(customer_id: int):
         response_dto = customer_service.rescore_customer(customer_id)
         return jsonify(response_dto.model_dump()), 200
 
-    # 10. TÜM MÜŞTERİLER İÇİN TOPLU YENİDEN SKORLAMA
+    # 10. TÜM MÜŞTERİLER İÇİN TOPLU YENİDEN SKORLAMA -> YALNIZCA admin
     @api_bp.route("/customers/predict-all", methods=["POST"])
+    @require_roles("admin")
     def rescore_all_customers():
         response_dto = customer_service.rescore_all_customers()
         return jsonify(response_dto.model_dump()), 200

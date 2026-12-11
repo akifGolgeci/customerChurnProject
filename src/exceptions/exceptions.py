@@ -47,3 +47,21 @@ class DatabaseOperationError(AppBaseException):
     """Beklenmeyen bir PostgreSQL bağlantı veya sorgu hatası oluştuğunda fırlatılır (HTTP 500)."""
     def __init__(self, message: str = "Veritabanı işlemi sırasında teknik bir hata oluştu."):
         super().__init__(message=message, status_code=500, error_code="DATABASE_ERROR")
+
+
+class UnauthorizedError(AppBaseException):
+    """Geçerli bir JWT Bearer token gönderilmediğinde veya süresi dolduğunda fırlatılır (HTTP 401)."""
+    def __init__(
+        self,
+        message: str = "Kimlik doğrulama başarısız. Geçerli bir oturum belirteci (Bearer Token) gereklidir.",
+    ):
+        super().__init__(message=message, status_code=401, error_code="UNAUTHORIZED")
+
+
+class ForbiddenError(AppBaseException):
+    """Kullanıcı oturum açmış ancak bu işlem için gerekli role sahip değilse fırlatılır (HTTP 403)."""
+    def __init__(
+        self,
+        message: str = "Bu işlemi gerçekleştirmek için yeterli yetkiniz bulunmamaktadır.",
+    ):
+        super().__init__(message=message, status_code=403, error_code="FORBIDDEN")

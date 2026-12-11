@@ -15,13 +15,19 @@ from flask_cors import CORS
 from flask_swagger_ui import get_swaggerui_blueprint
 
 from src.cache.redis_client import RedisCacheClient
+from src.controllers.auth_controller import create_auth_blueprint
 from src.controllers.customer_controller import create_customer_blueprint
 from src.config.api_config import API_CONFIG
 from src.config.db_config import get_db_engine
 from src.config.logger import get_logger
+from src.config.security_config import SECURITY_CONFIG
 from src.config.swagger_spec import build_openapi_spec
 from src.exceptions.error_handlers import register_global_error_handlers
 from src.repositories.customer_repository import CustomerRepository
+from src.repositories.user_repository import UserRepository
+from src.security.headers import register_security_headers
+from src.security.rate_limiter import create_rate_limiter
+from src.services.auth_service import AuthService
 from src.services.churn_service import ChurnService
 from src.services.customer_service import CustomerService
 
@@ -38,8 +44,8 @@ def create_app() -> Flask:
     # Türkçe karakterlerin (İstanbul, Yüksek vb.) \u0130 yerine doğrudan UTF-8 görünmesini sağlar
     app.json.ensure_ascii = False
 
-    # Farklı portlarda çalışacak Frontend (HTML/JS veya Streamlit) isteklerine izin verir
-    CORS(app)
+    # Yalnızca .env içinde izin verilen Frontend kökenlerine CORS izni verir
+    CORS(app, resources={r"/api/*": {"origins": SECURITY_CONFIG["cors_origins"]}})
 
     # 1. Singleton Altyapı Bileşenlerini Başlat (Uygulama boyunca 1'er kopya)
     logger.info("Sistem bileşenleri başlatılıyor...")
@@ -49,19 +55,26 @@ def create_app() -> Flask:
 
     # 2. Constructor Injection ile Katmanları Birbirine Bağla (Repo -> Service -> Controller)
     customer_repository = CustomerRepository(engine=db_engine)
+    user_repository = UserRepository(engine=db_engine)
     customer_service = CustomerService(
         repository=customer_repository,
         cache=cache_client,
         churn_service=churn_service,
     )
+    auth_service = AuthService(user_repository=user_repository)
 
-    # 3. API Blueprint'ini Kaydet
+    # 3. Rate Limiter, Güvenlik Başlıkları ve API Blueprint'lerini Kaydet
+    limiter = create_rate_limiter(app=app, cache_client=cache_client)
+    register_security_headers(app)
+
+    auth_bp = create_auth_blueprint(auth_service=auth_service, limiter=limiter)
     customer_bp = create_customer_blueprint(
         customer_service=customer_service,
         churn_service=churn_service,
         repository=customer_repository,
         cache=cache_client,
     )
+    app.register_blueprint(auth_bp)
     app.register_blueprint(customer_bp)
 
     # 4. OpenAPI JSON Şemasını ve Swagger UI'ı (/apidocs) Yayınla
