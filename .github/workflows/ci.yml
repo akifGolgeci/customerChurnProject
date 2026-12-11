@@ -1,0 +1,56 @@
+# ==============================================================================
+# GITHUB ACTIONS CI/CD İŞ AKIŞI (.github/workflows/ci.yml)
+# ==============================================================================
+# `master` veya `main` dalına her push ve pull_request işleminde otomatik olarak:
+#   1. Statik kod analizi (ruff check .)
+#   2. Tüm katman birim testleri (python -m unittest discover -s tests -v)
+#   3. Docker Compose yapılandırma doğrulaması (docker compose config -q)
+# adımlarını çalıştırır.
+# ==============================================================================
+
+name: CI - Lint, Unit Tests & Docker Config
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set Up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: "requirements*.txt"
+
+      - name: Install Dependencies and Ruff
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt ruff
+
+      - name: Run Static Analysis (Ruff)
+        run: ruff check .
+
+      - name: Run Unit Tests
+        env:
+          DB_PASSWORD: ci-test-db-password
+          JWT_SECRET_KEY: ci-test-jwt-secret-key-at-least-32-chars-long
+          DEFAULT_ADMIN_PASSWORD: ci-test-admin-password
+          DEFAULT_ANALYST_PASSWORD: ci-test-analyst-password
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate Docker Compose Config
+        env:
+          DB_PASSWORD: ci-test-db-password
+          JWT_SECRET_KEY: ci-test-jwt-secret-key-at-least-32-chars-long
+          DEFAULT_ADMIN_PASSWORD: ci-test-admin-password
+          DEFAULT_ANALYST_PASSWORD: ci-test-analyst-password
+        run: docker compose config -q

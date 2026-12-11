@@ -54,10 +54,10 @@ def fetch_data_from_database(engine):
     SQL JOIN kullanarak çeker ve bir Pandas DataFrame olarak döndürür.
     """
     print("[*] 1. Akış Başlatıldı: PostgreSQL'den veriler SQL JOIN ile çekiliyor...")
-    
+
     # Doğum tarihinden yaş hesaplama (AGE) ve müşteri ile hesap tablolarını birleştirme sorgusu
     query = """
-    SELECT 
+    SELECT
         c.customer_id, c.gender, c.city,
         EXTRACT(YEAR FROM AGE(CURRENT_DATE, c.date_of_birth))::INT AS age,
         a.credit_score, a.balance, a.tenure, a.num_of_products,
@@ -78,10 +78,10 @@ def prepare_features(df):
     ya da ezbere yol açabilecek sütunları veri setinden ayıklar.
     """
     print("[*] Veri Ön İşleme ve İleri Seviye Özellik Mühendisliği (Feature Engineering) yapılıyor...")
-    
+
     # Müşteri numaralarını daha sonra veritabanına yazarken eşleştirmek için saklıyoruz
     customer_ids = df['customer_id'].copy()
-    
+
     # Modelin tahmin etmeye çalışacağı HEDEF DEĞİŞKEN (Target): 1 = Terk etti, 0 = Kaldı
     y = df['is_churned'].astype(int)
 
@@ -154,7 +154,7 @@ def build_and_train_pipeline(X, y):
     }
 
     print("[*] Hiperparametreler taranıyor... (1-2 dakika sürebilir)")
-    
+
     # Belirlenen havuzdan rastgele 15 kombinasyon seçip 3 katlı çapraz doğrulama ile test eder
     search = RandomizedSearchCV(
         estimator=pipeline,
@@ -177,12 +177,12 @@ def build_and_train_pipeline(X, y):
 
     # Farklı karar eşiklerine karşılık gelen Kesinlik (Precision) ve Duyarlılık (Recall) değerlerini çıkarıyoruz
     precisions, recalls, thresholds = precision_recall_curve(y_test, y_proba)
-    
+
     # Her eşik değeri için F1-Skoru formülü: (2 * Precision * Recall) / (Precision + Recall)
     # NOT: precision_recall_curve çıktısında precisions/recalls N+1, thresholds N elemanlıdır;
     # IndexError riskini önlemek için son eleman ([:-1]) hariç tutularak hesaplanır.
     fscores = (2 * precisions[:-1] * recalls[:-1]) / (precisions[:-1] + recalls[:-1] + 1e-8)
-    
+
     # En yüksek F1 skorunun bulunduğu indeksi ve o indeksteki optimum eşik değerini buluyoruz
     best_idx = np.argmax(fscores)
     optimal_threshold = thresholds[best_idx]
@@ -269,7 +269,7 @@ if __name__ == "__main__":
 
     # 2. Veritabanından ham verileri çek
     raw_df = fetch_data_from_database(engine)
-    
+
     # 3. Özellik mühendisliği ve veri hazırlığını yap
     X, y, customer_ids = prepare_features(raw_df)
 

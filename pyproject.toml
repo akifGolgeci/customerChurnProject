@@ -1,0 +1,23 @@
+# ==============================================================================
+# STATİK ANALİZ VE KOD KALİTESİ AYARLARI (pyproject.toml)
+# ==============================================================================
+# Ruff: Python için çok hızlı statik analiz (linter) aracıdır.
+# Kullanılmayan importları, tanımsız değişkenleri ve biçim hatalarını yakalar.
+# Lokal çalıştırmak için: .venv\Scripts\ruff.exe check .
+# ==============================================================================
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+exclude = [
+    ".git",
+    ".venv",
+    "__pycache__",
+    "models",
+]
+
+[tool.ruff.lint]
+# E/W: pycodestyle hata & uyarıları, F: pyflakes (kullanılmayan import/değişken, tanımsız isim)
+select = ["E", "F", "W"]
+# E501: Uzun Türkçe çalışma notları/açıklamalar; E402: sys.path sonrası importlar (scripts/, streamlit_app.py)
+ignore = ["E501", "E402"]

@@ -187,7 +187,7 @@ def create_database_schema(engine):
 
         print("[*] B-Tree performans indeksleri kontrol ediliyor...")
         connection.execute(text(create_indexes_query))
-    
+
     print("[+] Veritabanı şeması ve ilişkileri güvende ve hazır.")
 
 
