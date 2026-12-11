@@ -1,6 +1,6 @@
 """
 ==============================================================================
-MERKEZİ FLASK API İSTEMCİSİ (frontend/api_client.py)
+MERKEZİ FLASK API İSTEMCİSİ (src/frontend/api_client.py)
 ==============================================================================
 Streamlit ekranlarının Flask REST API ile konuşmasını sağlayan tek kapıdır.
 
@@ -12,7 +12,7 @@ Neden ayrı bir istemci dosyası yazdık?
 2. Tek noktadan hata yönetimi: API kapalıysa, zaman aşımına uğrarsa veya
    backend'den `ErrorResponseDTO` formatında çoklu alan hatası dönerse, arayüz
    çökmeden kullanıcıya anlaşılır Türkçe mesajlar üretilir.
-3. Tekrarı önleme: 9 farklı endpoint tek bir sınıfta toplanır; view dosyaları
+3. Tekrarı önleme: 13 farklı endpoint tek bir sınıfta toplanır; view dosyaları
    URL, header veya timeout detaylarıyla uğraşmaz.
 ==============================================================================
 """
@@ -126,7 +126,7 @@ class ApiResult:
 
 
 class ChurnApiClient:
-    """Flask REST API'deki 9 endpoint'i saran merkezi HTTP istemcisi."""
+    """Flask REST API'deki 13 endpoint'i saran merkezi HTTP istemcisi."""
 
     def __init__(
         self,
@@ -277,7 +277,7 @@ class ChurnApiClient:
         )
 
     # --------------------------------------------------------------------------
-    # 9 Flask Endpoint Metodu
+    # 13 Flask Endpoint Metodu
     # --------------------------------------------------------------------------
     # Aşağıdaki her metod, backend'deki customer_controller.py içindeki bir route'a
     # birebir karşılık gelir. Ekranlar URL stringlerini bilmek zorunda kalmaz.

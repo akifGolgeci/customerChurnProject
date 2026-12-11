@@ -1,6 +1,6 @@
 """
 ==============================================================================
-4. EKRAN: MÜŞTERİ YÖNETİMİ - CRUD (src/frontend/views/management.py)
+3. EKRAN: MÜŞTERİ YÖNETİMİ - CRUD (src/frontend/views/management.py)
 ==============================================================================
 Bu ekran müşteri yaşam döngüsündeki 3 temel yazma işlemini yönetir:
 1. Yeni Müşteri Ekle     (POST /api/customers)     -> 3 tabloya ACID kayıt + İlk ML tahmini

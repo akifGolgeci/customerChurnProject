@@ -142,7 +142,8 @@ class ChurnService:
         # 3. XGBoost Pipeline ile olasılık tahmini (1 olma ihtimali)
         probability = float(self.pipeline.predict_proba(X)[:, 1][0])
         rounded_prob = round(probability, 4)
-        predicted_churn = bool(probability >= self.threshold)
+        # Karar ve risk segmenti aynı 4 basamaklı olasılık değeri üzerinden tutarlı belirlenir
+        predicted_churn = bool(rounded_prob >= self.threshold)
 
         return {
             "predicted_churn": predicted_churn,
@@ -168,11 +169,11 @@ class ChurnService:
 
         results: List[Dict] = []
         for cid, prob in zip(customers_df["customer_id"].tolist(), probs):
-            prob_float = float(prob)
+            rounded_prob = round(float(prob), 4)
             results.append({
                 "customer_id": int(cid),
-                "predicted_churn": bool(prob_float >= self.threshold),
-                "churn_probability": round(prob_float, 4),
+                "predicted_churn": bool(rounded_prob >= self.threshold),
+                "churn_probability": rounded_prob,
                 "model_version": MODEL_VERSION,
             })
         return results

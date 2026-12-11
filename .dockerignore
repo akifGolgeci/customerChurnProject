@@ -17,8 +17,9 @@ env/
 .idea/
 .vscode/
 
-# Python önbellek ve derlenmiş dosyalar
+# Python ve linter önbellekleri
 __pycache__/
+.ruff_cache/
 *.py[cod]
 *$py.class
 *.so
@@ -26,9 +27,13 @@ __pycache__/
 # Gizli ortam değişkenleri (.env yerine docker-compose environment kullanılır)
 .env
 
-# Geçici çıktılar, testler ve işletim sistemi dosyaları
+# Geçici çıktılar, dokümantasyon, CI ve test dosyaları
 *.log
 *.csv
+docs/
+README.md
+.github/
+pyproject.toml
 tests/
 .DS_Store
 Thumbs.db

@@ -53,6 +53,7 @@ RUN pip install --upgrade pip && pip install -r requirements-backend.txt
 # `appuser` sahipliğiyle konteyner içine kopyala
 COPY --chown=appuser:appuser app.py ./
 COPY --chown=appuser:appuser src ./src
+RUN rm -rf /app/src/frontend
 COPY --chown=appuser:appuser scripts ./scripts
 COPY --chown=appuser:appuser models ./models
 
@@ -65,7 +66,9 @@ EXPOSE 5000
 # Konteyner Sağlıklılık Kontrolü (HEALTHCHECK):
 # Docker her 15 saniyede bir /api/health adresini kontrol eder. Başarısız olursa
 # konteyneri `unhealthy` işaretler ve frontend'in erken açılmasını engeller.
-HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \
+# İlk soğuk açılışta (CSV indirme + 10 bin kayıt + toplu skorlama) erken hata
+# vermemesi için start-period=60s tanımlanmıştır.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)" || exit 1
 
 # Konteyner başlarken önce idempotent bootstrap_db.py ile veritabanını hazırla,

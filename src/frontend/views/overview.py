@@ -6,10 +6,9 @@ Bu ekran tüm müşteri listesi, yüksek riskli müşteriler filtresi, özel ris
 aralığı, CSV dışa aktarım ve toplu yeniden skorlama (Batch Scoring) işlemlerini
 tek merkezde toplar:
 
-1. Filtreleme Modu:
-   - "Tümü"              -> GET /api/customers
-   - "Sadece Riskliler"  -> GET /api/customers/risky (model eşiği üzerindeki kayıtlar)
-   - "Özel Risk Aralığı" -> GET /api/customers?min_risk=...&max_risk=...
+1. Filtreleme Modu (`GET /api/customers`):
+   - Risk Seviyesi (`Tümü`, `Düşük`, `Orta`, `Yüksek`) -> `risk_level` parametresi
+   - Opsiyonel Özel Risk Aralığı -> `min_risk` / `max_risk` ile kombine filtreleme
 2. Toplu Churn Skorlama (st.expander içinde onaylı buton):
    - POST /api/customers/predict-all -> Tüm müşterileri güncel yaşı/profiliyle
      yeniden skorlar, tarihçeye yeni dönem ekler ve Redis önbelleğini temizler.

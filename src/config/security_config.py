@@ -12,22 +12,11 @@ import os
 
 from dotenv import load_dotenv
 
+from src.config.env_utils import require_env as _require_env
 from src.config.logger import get_logger
 
 load_dotenv()
 logger = get_logger(__name__)
-
-
-def _require_env(name: str) -> str:
-    """Zorunlu gizli ortam değişkenini okur; eksik veya boşsa fail-fast hata fırlatır."""
-    value = os.getenv(name, "").strip()
-    if not value:
-        raise RuntimeError(
-            f"Kritik ortam değişkeni eksik: '{name}'. "
-            "Lütfen '.env.example' şablonuna bakarak '.env' dosyasında tanımlayın."
-        )
-    return value
-
 
 _jwt_secret = _require_env("JWT_SECRET_KEY")
 if len(_jwt_secret) < 32:

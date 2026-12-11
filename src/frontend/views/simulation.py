@@ -1,6 +1,6 @@
 """
 ==============================================================================
-5. EKRAN: CANLI CHURN SİMÜLASYONU (src/frontend/views/simulation.py)
+4. EKRAN: CANLI CHURN SİMÜLASYONU (src/frontend/views/simulation.py)
 ==============================================================================
 Backend'deki `POST /api/predict` endpoint'ini kullanarak veritabanına hiçbir
 kayıt eklemeden "What-If" (Ya şöyle olsaydı?) senaryolarını test eder.

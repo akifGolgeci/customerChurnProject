@@ -2,21 +2,11 @@ import os                                # İşletim sistemi çevre değişkenle
 from dotenv import load_dotenv           # .env dosyasındaki gizli ayarları hafızaya yüklemek için
 from sqlalchemy import create_engine     # Veritabanı bağlantı motorunu ve havuzunu (Connection Pool) kurmak için
 
+from src.config.env_utils import require_env as _require_env
+
 # Proje dizinindeki .env dosyasını bulur ve içindeki anahtar=değer çiftlerini sisteme yükler.
 # Eğer Docker içinde gerçek ortam değişkenleri (env) verilmişse onları bozmaz.
 load_dotenv()
-
-
-def _require_env(name: str) -> str:
-    """Zorunlu veritabanı şifresini ortam değişkeninden okur; yoksa uygulamayı durdurur."""
-    value = os.getenv(name, "").strip()
-    if not value:
-        raise RuntimeError(
-            f"Kritik ortam değişkeni eksik: '{name}'. "
-            "Lütfen '.env.example' şablonuna bakarak '.env' dosyasında tanımlayın."
-        )
-    return value
-
 
 # PostgreSQL Veritabanı Bağlantı Ayarları
 # os.getenv("ANAHTAR", "VARSAYILAN"): Şifre dışı bağlantıları .env'den okur.
