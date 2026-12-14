@@ -103,6 +103,10 @@ class RedisCacheClient:
                 return json.loads(raw_data)
             logger.info(f"Cache MISS -> Anahtar: {key} (Veritabanına gidiliyor)")
             return None
+        except (json.JSONDecodeError, TypeError) as exc:
+            # Bozuk/eski formatlı cache kaydı varsa cooldown tetiklemeden DB fallback'e düş
+            logger.warning(f"Redis JSON ayrıştırma hatası (DB fallback devrede): {exc}")
+            return None
         except redis.RedisError as exc:
             # Çökme Koruması (Fallback): Redis hatasını yutup uyarı logu basıyoruz
             self._trigger_cooldown()

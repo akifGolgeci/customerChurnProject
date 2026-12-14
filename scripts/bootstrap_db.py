@@ -6,8 +6,8 @@ DOCKER OTOMATİK İLK KURULUM BETİĞİ (scripts/bootstrap_db.py)
 manuel hiçbir kurulum scripti çalıştırmasına gerek kalmadan veritabanını hazırlar:
 
 1. PostgreSQL bağlantısı tamamen hazır olana kadar bekler (retry).
-2. `customers`, `customer_accounts`, `churn_predictions` 3NF tablolarını
-   idempotent olarak (yoksa) oluşturur.
+2. `customers`, `customer_accounts`, `churn_predictions`, `users` ve `refresh_tokens`
+   tablolarını idempotent olarak (yoksa) oluşturur.
 3. `customers` tablosu boşsa Kaggle verisini indirip 10.000 zenginleştirilmiş
    müşteriyi ekler; doluysa hiçbir şeye dokunmaz.
 4. `churn_predictions` tablosu boşsa ve eğitilmiş XGBoost modeli hazırsa
@@ -37,6 +37,7 @@ from src.cache.redis_client import RedisCacheClient
 from src.config.db_config import get_db_engine
 from src.config.logger import get_logger
 from src.repositories.customer_repository import CustomerRepository
+from src.repositories.refresh_token_repository import RefreshTokenRepository
 from src.services.churn_service import ChurnService
 from src.services.customer_service import CustomerService
 
@@ -67,6 +68,11 @@ def bootstrap_database() -> None:
     # 1. Şema ve indeksleri yoksa oluştur + varsayılan kullanıcıları kontrol et
     create_database_schema(engine)
     seed_default_users(engine)
+
+    # Süresi dolmuş eski refresh token kayıtlarını başlangıçta temizle
+    purged_tokens = RefreshTokenRepository(engine=engine).purge_expired_tokens()
+    if purged_tokens > 0:
+        logger.info(f"Süresi dolmuş {purged_tokens} adet refresh token kaydı temizlendi.")
 
     # 2. Müşteri tablosunu kontrol et; boşsa 10.000 kaydı yükle
     with engine.connect() as conn:

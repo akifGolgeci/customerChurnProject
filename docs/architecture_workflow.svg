@@ -50,7 +50,7 @@
   <text x="52" y="194" class="card-text">• Tüm okuma &amp; simülasyonlar</text>
   <text x="52" y="212" class="card-text">• Müşteri Ekle / Güncelle / Sil</text>
   <text x="52" y="230" class="card-text">• Tekil &amp; Toplu ML Skorlama</text>
-  <text x="52" y="248" class="card-text">• JWT 15 dk + Refresh 24 saat</text>
+  <text x="52" y="248" class="card-text">• JWT (15 dk) + Refresh (24s)</text>
 
   <!-- Analyst Card -->
   <rect x="42" y="294" width="158" height="114" rx="9" fill="#ffffff" stroke="#60a5fa" stroke-width="1.5" />
@@ -80,7 +80,7 @@
   <text x="288" y="184" class="card-title">Oturum İzolasyonu &amp; Auth</text>
   <text x="288" y="202" class="card-text">• st.session_state (Sekmeye özel)</text>
   <text x="288" y="219" class="card-text">• Access 15 dk + Refresh 24 saat</text>
-  <text x="288" y="236" class="card-text">• Otomatik Idle Logout (60 sn)</text>
+  <text x="288" y="236" class="card-text">• Sunucu Taraflı Logout (/logout)</text>
   <text x="288" y="253" class="card-text">• Rol bazlı yan menü (RBAC UI)</text>
 
   <!-- 4 Views -->
@@ -145,7 +145,7 @@
   <rect x="544" y="480" width="382" height="86" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.5" />
   <text x="556" y="500" class="card-title">Repository Katmanı (SQLAlchemy Core Pool)</text>
   <text x="556" y="518" class="card-text">• Customer, User &amp; RefreshToken Repo (Parametreli SQL)</text>
-  <text x="556" y="535" class="card-text">• ACID Transaction (3 tabloya atomik INSERT/UPDATE + ROLLBACK)</text>
+  <text x="556" y="535" class="card-text">• ACID Transaction (atomik müşteri + token rotasyonu + ROLLBACK)</text>
   <text x="556" y="552" class="card-text">• LATERAL JOIN &amp; CTE sayfalama + allowlist güncelleme koruması</text>
 
   <!-- Bootstrap Note -->
@@ -198,7 +198,7 @@
   <text x="208" y="341" class="arrow-label">Oturum</text>
 
   <!-- Swagger -> Backend directly -->
-  <path d="M 200 488 L 222 488 L 222 690 L 700 690 L 700 568" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-slate)" />
+  <path d="M 200 488 L 222 488 L 222 690 L 735 690 L 735 650" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-slate)" />
   <rect x="330" y="678" width="298" height="20" rx="4" fill="#f8fafc" />
   <text x="336" y="692" class="arrow-label">Doğrudan REST / Swagger İsteği (:5000/apidocs)</text>
 

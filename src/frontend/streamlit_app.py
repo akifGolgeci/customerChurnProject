@@ -53,7 +53,6 @@ from typing import Optional
 from src.frontend.api_client import ChurnApiClient
 from src.frontend.auth_state import (
     clear_login_session,
-    enforce_session_timeout,
     get_current_user,
     get_session_api_client,
     is_admin,
@@ -112,12 +111,6 @@ st.markdown(
 @st.fragment(run_every=60)
 def _render_health_panel(base_url: str) -> None:
     """4 bileşenin (Flask API, PostgreSQL, XGBoost, Redis) durumunu aynı anda gösterir."""
-    # Kullanıcı ekrana hiç dokunmasa bile 24 saatlik Refresh Token süresi dolduğunda
-    # oturumu kapat ve tüm uygulamayı Login ekranına yönlendir.
-    if enforce_session_timeout():
-        st.rerun(scope="app")
-        return
-
     health = _fetch_health_status(base_url)
     health_data = health.get("data")
 
@@ -238,20 +231,12 @@ def _render_login_screen(client: ChurnApiClient) -> None:
 
             token = login_result.data.get("access_token")
             refresh_token = login_result.data.get("refresh_token")
-            refresh_minutes = int(
-                login_result.data.get("refresh_expires_in_minutes", 1440)
-            )
             user = login_result.data.get("user")
             if not token or not refresh_token or not isinstance(user, dict):
                 st.error("Sunucudan geçerli oturum bilgisi alınamadı.")
                 return
 
-            set_login_session(
-                token,
-                refresh_token,
-                user,
-                refresh_expires_in_minutes=refresh_minutes,
-            )
+            set_login_session(token, refresh_token, user)
             st.rerun()
 
 
@@ -301,7 +286,6 @@ def _render_sidebar(client: ChurnApiClient) -> Optional[str]:
 
 def main() -> None:
     """Uygulama akışını yöneten ana fonksiyon (Auth Kapısı + Sayfa Yönlendirici)."""
-    enforce_session_timeout()
     client = get_session_api_client()
     selected_page = _render_sidebar(client)
 

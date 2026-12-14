@@ -96,7 +96,7 @@ sequenceDiagram
 
 ## Veritabanı Tasarımı (3NF + Kimlik Doğrulama)
 
-Şema `scripts/init_database.py` ile idempotent (`IF NOT EXISTS`) olarak kurulur; ayrıca `customers`, `customer_accounts` ve `churn_predictions` üzerinde B-Tree performans indeksleri (`idx_predictions_latest`, `idx_predictions_churn_prob` vb.) bulunur.
+Şema `scripts/init_database.py` ile idempotent (`IF NOT EXISTS`) olarak kurulur; ayrıca `customers`, `customer_accounts`, `churn_predictions` ve `refresh_tokens` üzerinde B-Tree performans indeksleri (`idx_predictions_latest`, `idx_predictions_churn_prob`, `idx_refresh_tokens_user_active` vb.) bulunur.
 
 ```mermaid
 erDiagram
@@ -158,7 +158,7 @@ erDiagram
 
 ## Makine Öğrenmesi Hattı (XGBoost Pipeline)
 
-Model `scripts/train_model.py` ile PostgreSQL üzerinden çekilen **10.000** müşteri kaydı (`%80 eğitim / %20 test`, `stratify=y`) üzerinde eğitilmiştir.
+Model `scripts/train_model.py` ile PostgreSQL üzerinden çekilen **10.000+** müşteri kaydı (`%80 eğitim / %20 test`, `stratify=y`) üzerinde eğitilmiştir.
 
 * **Model Versiyonu:** `XGBoost_Advanced_F1_Maximized_v4.0`
 * **Ön İşleme Zinciri (`ColumnTransformer` + `Pipeline`):**
@@ -351,7 +351,7 @@ proje_ml_db/
 │   ├── churn_xgboost_pipeline.joblib
 │   └── optimal_threshold.joblib
 ├── scripts/
-│   ├── init_database.py         # 3NF + users şema kurulumu, zenginleştirme ve seed
+│   ├── init_database.py         # 3NF + users/refresh_tokens şema kurulumu, zenginleştirme ve seed
 │   ├── train_model.py           # XGBoost + RandomizedSearchCV eğitimi ve metrik raporu
 │   └── bootstrap_db.py          # Docker açılışında idempotent DB/ML hazırlık betiği
 ├── src/
@@ -366,7 +366,7 @@ proje_ml_db/
 │   ├── security/                # JWT, RBAC dekoratörleri, Rate Limiter, güvenlik başlıkları
 │   ├── services/                # AuthService, CustomerService, ChurnService
 │   └── validations/             # Ortak alan doğrulayıcıları ve finansal üst sınırlar
-│   ├── tests/                       # 7 katmanlı birim testi paketi (82 test)
+├── tests/                       # 7 katmanlı birim testi paketi (82 test)
 ├── app.py                       # Flask Uygulama Fabrikası (create_app)
 ├── Dockerfile                   # Multi-stage (base -> backend / frontend) optimize imaj
 ├── docker-compose.yml           # postgres + redis + backend + frontend orkestrasyonu

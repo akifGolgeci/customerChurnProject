@@ -69,10 +69,12 @@ PROJE NOTLARI VE VERİTABANI MİMARİ KARARLARI:
 VERİTABANI KURULUM VE VERİ ZENGİNLEŞTİRME (DATA INGESTION & ENRICHMENT)
 ==============================================================================
 Bu betik:
-1. 3NF (Üçüncü Normal Form) standardına uygun 3 ilişkili tablo oluşturur:
+1. 3NF (Üçüncü Normal Form) standardına uygun ilişkili 5 tablo oluşturur:
    - customers: Müşteri kimlik ve demografik verileri (T.C. Kimlik No, İsim, Doğum Tarihi, Şehir).
    - customer_accounts: Finansal hesap verileri (Kredi skoru, Bakiye, Ürün adedi vb.).
    - churn_predictions: Yapay zeka modelinin üreteceği tahminlerin yazılacağı hedef tablo.
+   - users: Sistem kullanıcıları ve rolleri (admin / analyst).
+   - refresh_tokens: Oturum yenileme belirteçlerinin SHA-256 özetleri ve iptal durumu.
 2. Kaggle Bank Churn veri setini indirir, Türkiye bankacılık standartlarına uyarlar:
    - 11 haneli benzersiz T.C. Kimlik Numaraları ve cinsiyete uygun Türkçe Ad/Soyad türetir.
    - Fransa, Almanya, İspanya ülkelerini İstanbul, Ankara, İzmir şehirlerine dönüştürür.
@@ -280,6 +282,8 @@ def load_and_enrich_data():
         # Aynı ay içindeysek ve gün henüz gelmediyse yine yılı 1 küçült
         if birth_month == today.month and birth_day > today.day:
             birth_year -= 1
+        # Yeni yılda 29 Şubat gibi artık gün taşmasını önle
+        birth_day = min(birth_day, calendar.monthrange(birth_year, birth_month)[1])
         birth_dates.append(date(birth_year, birth_month, birth_day))
     df['date_of_birth'] = birth_dates
 
@@ -349,4 +353,5 @@ if __name__ == "__main__":
     print("\n[V] MÜKEMMEL! 3NF Normalize Veritabanı Altyapısı Başarıyla Kuruldu.")
     print("    - 'customers' tablosu: Kimlik, T.C. No, Ad-Soyad, Şehir")
     print("    - 'customer_accounts' tablosu: Finansal veriler, Bakiye, Kredi Skoru")
-    print("    - 'churn_predictions' tablosu: Yapay zeka tahminleri için hazır bekliyor.")
+    print("    - 'churn_predictions' tablosu: Yapay zeka tahmin tarihçesi")
+    print("    - 'users' & 'refresh_tokens' tabloları: JWT RBAC ve oturum yenileme")

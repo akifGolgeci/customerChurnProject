@@ -170,7 +170,7 @@ def _render_update_tab(client: ChurnApiClient) -> None:
         st.session_state["mgmt_edit_customer"] = None
 
     with st.form("load_update_customer_form"):
-        target_id = st.number_input("Güncellenecek Müşteri ID", min_value=1, value=10001, step=1)
+        target_id = st.number_input("Güncellenecek Müşteri ID", min_value=1, value=1, step=1)
         load_clicked = st.form_submit_button("Mevcut Bilgileri Getir", use_container_width=True)
 
     if load_clicked:
@@ -306,7 +306,7 @@ def _render_delete_tab(client: ChurnApiClient) -> None:
         "tüm geçmiş tahminleri PostgreSQL CASCADE kuralıyla silinir, Redis önbelleği temizlenir."
     )
 
-    delete_id = st.number_input("Silinecek Müşteri ID", min_value=1, value=10001, step=1)
+    delete_id = st.number_input("Silinecek Müşteri ID", min_value=1, value=1, step=1)
     # Yanlışlıkla tek tıkla veri silinmesini önlemek için güvenlik onay kutucuğu
     confirm_delete = st.checkbox("Bu müşteriyi kalıcı olarak silmeyi onaylıyorum")
 
@@ -323,10 +323,13 @@ def _render_delete_tab(client: ChurnApiClient) -> None:
             handle_api_error(result)
             return
 
-        # Eğer güncelleme sekmesinde bu müşteri açıksa onu da temizle
+        # Eğer güncelleme veya Müşteri 360 sekmesinde bu müşteri açıksa onları da temizle
         editing = st.session_state.get("mgmt_edit_customer")
         if isinstance(editing, dict) and editing.get("customer_id") == int(delete_id):
             st.session_state["mgmt_edit_customer"] = None
+        looked_up = st.session_state.get("lookup_customer_data")
+        if isinstance(looked_up, dict) and looked_up.get("customer_id") == int(delete_id):
+            st.session_state["lookup_customer_data"] = None
 
         st.success(
             f"{result.data.get('message', 'Müşteri silindi.')} "

@@ -23,6 +23,7 @@ import streamlit as st
 from src.frontend.api_client import ChurnApiClient
 from src.frontend.auth_state import handle_api_error, is_admin
 from src.frontend.formatters import (
+    format_bool_tr,
     format_currency_tr,
     format_datetime_tr,
     format_percent_tr,
@@ -237,9 +238,17 @@ def render_overview(client: ChurnApiClient) -> None:
     available_cols = [col for col in column_labels if col in df.columns]
     display_df = df[available_cols].rename(columns=column_labels)
 
-    # Para, yüzde ve tarih kolonlarını Türkiye biçimine çevir
+    # Para, yüzde, mantıksal alanlar ve tarih kolonlarını Türkiye biçimine çevir
     if "Bakiye" in display_df.columns:
         display_df["Bakiye"] = display_df["Bakiye"].map(format_currency_tr)
+    if "Aktif" in display_df.columns:
+        display_df["Aktif"] = display_df["Aktif"].map(
+            lambda v: "-" if pd.isna(v) else format_bool_tr(bool(v))
+        )
+    if "Churn Riski" in display_df.columns:
+        display_df["Churn Riski"] = display_df["Churn Riski"].map(
+            lambda v: "-" if pd.isna(v) else format_bool_tr(bool(v))
+        )
     if "Risk (%)" in display_df.columns:
         display_df["Risk (%)"] = display_df["Risk (%)"].map(format_percent_tr)
     if "Tahmin Tarihi" in display_df.columns:

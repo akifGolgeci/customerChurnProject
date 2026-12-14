@@ -314,7 +314,7 @@ def render_lookup(client: ChurnApiClient) -> None:
         )
         query_value = st.text_input(
             "Aranacak Değer",
-            placeholder="Örn: 10001 veya 11 haneli T.C. Kimlik No",
+            placeholder="Örn: 1 veya 11 haneli T.C. Kimlik No",
         )
         submitted = st.form_submit_button("Müşteriyi Ara", use_container_width=True)
 
@@ -331,7 +331,7 @@ def render_lookup(client: ChurnApiClient) -> None:
 
         if search_type == "Müşteri ID":
             if not cleaned.isdigit() or int(cleaned) < 1:
-                st.warning("Müşteri ID pozitif bir tam sayı olmalıdır (ör: 10001).")
+                st.warning("Müşteri ID pozitif bir tam sayı olmalıdır (ör: 1).")
                 return
             with st.spinner("Müşteri aranıyor..."):
                 lookup_result = client.lookup_customer(customer_id=int(cleaned))

@@ -70,7 +70,7 @@ class ChurnService:
 
     def __init__(self, models_dir: Path = MODELS_DIR):
         self.pipeline = None
-        self.threshold = 0.5816  # Model yüklenirse dosyadaki gerçek optimum değer ile ezilir
+        self.threshold = 0.6498  # Model yüklenirse dosyadaki gerçek optimum değer ile ezilir
         self.feature_importances: Dict[str, float] = {}  # XGBoost modelinden dinamik okunacak önem yüzdeleri
         self._load_artifacts(models_dir)
 

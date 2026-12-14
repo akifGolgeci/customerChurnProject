@@ -6,7 +6,7 @@ CONTROLLER, GLOBAL HATA YAKALAYICI VE API CLIENT TESTLERİ (tests/test_controlle
    400/401/403/404/405 HTTP hata dönüşümlerini (`ErrorResponseDTO`) test eder.
 2. `/api/health` uç noktasının UP (200), DEGRADED (200) ve DOWN (503) durumlarını
    izole bağımlılıklarla doğrular.
-3. Frontend `ChurnApiClient` sınıfının `X-Refreshed-Token` senkronizasyonunu test eder.
+3. Frontend `ChurnApiClient` sınıfının 401 otomatik `/refresh` ve `/logout` akışlarını test eder.
 ==============================================================================
 """
 
@@ -238,7 +238,7 @@ class TestHealthEndpointStatesAndApiClient(unittest.TestCase):
             base_url="http://localhost:5000",
             access_token="eski-access",
             refresh_token="eski-refresh-token-1234567890",
-            on_tokens_updated=lambda acc, ref, mins: captured.append((acc, ref, mins)),
+            on_tokens_updated=lambda acc, ref: captured.append((acc, ref)),
         )
 
         resp_401 = MagicMock()
@@ -265,7 +265,7 @@ class TestHealthEndpointStatesAndApiClient(unittest.TestCase):
         self.assertEqual(client.access_token, "yeni-access")
         self.assertEqual(client.refresh_token, "yeni-refresh-token-1234567890")
         self.assertEqual(
-            captured, [("yeni-access", "yeni-refresh-token-1234567890", 1440)]
+            captured, [("yeni-access", "yeni-refresh-token-1234567890")]
         )
         self.assertEqual(client.session.request.call_count, 3)
 
@@ -291,6 +291,32 @@ class TestHealthEndpointStatesAndApiClient(unittest.TestCase):
         self.assertIsNone(client.access_token)
         self.assertIsNone(client.refresh_token)
         self.assertEqual(client.session.request.call_count, 2)
+
+    def test_api_client_logout_calls_endpoint_and_clears_tokens(self):
+        client = ChurnApiClient(
+            base_url="http://localhost:5000",
+            access_token="aktif-access",
+            refresh_token="aktif-refresh-token-1234567890",
+        )
+        resp_logout = MagicMock()
+        resp_logout.status_code = 200
+        resp_logout.json.return_value = {
+            "message": "Oturum güvenli şekilde sonlandırıldı.",
+            "revoked": True,
+        }
+        client.session.request = MagicMock(return_value=resp_logout)
+
+        result = client.logout()
+        self.assertTrue(result.ok)
+        self.assertIsNone(client.access_token)
+        self.assertIsNone(client.refresh_token)
+        req_kwargs = client.session.request.call_args.kwargs
+        self.assertEqual(req_kwargs["method"], "POST")
+        self.assertTrue(req_kwargs["url"].endswith("/api/auth/logout"))
+        self.assertEqual(
+            req_kwargs["json"],
+            {"refresh_token": "aktif-refresh-token-1234567890"},
+        )
 
 
 class TestTurkishDatePickerHelpers(unittest.TestCase):

@@ -15,19 +15,21 @@ izole olarak test eder:
 """
 
 from datetime import datetime, timedelta, timezone
-import time
 import unittest
 from unittest.mock import MagicMock, patch
 
 from flask import Flask, jsonify
 import jwt
 
-from src.config.db_config import _require_env as _require_db_env
+from src.config.db_config import (
+    DB_CONFIG,
+    _require_env as _require_db_env,
+    get_connection_string,
+)
 from src.config.security_config import SECURITY_CONFIG, _require_env as _require_sec_env
 from src.controllers.auth_controller import create_auth_blueprint
 from src.exceptions.error_handlers import register_global_error_handlers
 from src.exceptions.exceptions import UnauthorizedError
-from src.frontend.auth_state import is_refresh_session_expired, is_token_expired
 from src.security.decorators import require_roles
 from src.security.headers import register_security_headers
 from src.security.jwt_utils import (
@@ -262,20 +264,6 @@ class TestSecurityGuardsHeadersAndRateLimiter(unittest.TestCase):
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.get_json()["error_code"], "RATE_LIMIT_EXCEEDED")
 
-    def test_frontend_token_and_refresh_expiry_helpers(self):
-        fresh_token = create_access_token(1, "admin", "admin")
-        self.assertFalse(is_token_expired(fresh_token))
-        self.assertTrue(is_token_expired(fresh_token, now_ts=time.time() + 1800))
-        self.assertTrue(is_token_expired(None))
-        self.assertTrue(is_token_expired(""))
-        self.assertTrue(is_token_expired("bozuk.token"))
-
-        future_refresh = time.time() + 3600
-        self.assertFalse(is_refresh_session_expired(future_refresh))
-        self.assertTrue(is_refresh_session_expired(future_refresh, now_ts=future_refresh + 1))
-        self.assertTrue(is_refresh_session_expired(None))
-        self.assertTrue(is_refresh_session_expired("gecersiz"))
-
 
 class TestConfigFailFast(unittest.TestCase):
     """Gizli ortam değişkenleri eksik olduğunda fail-fast davranışı testleri."""
@@ -292,6 +280,10 @@ class TestConfigFailFast(unittest.TestCase):
 
             with patch.dict("os.environ", {"MISSING_SECRET_FOR_TEST": "  guclu-sifre  "}):
                 self.assertEqual(fn("MISSING_SECRET_FOR_TEST"), "guclu-sifre")
+
+        with patch.dict(DB_CONFIG, {"user": "usr@1", "password": "p@ss#1:2/3%"}):
+            uri = get_connection_string()
+            self.assertIn("usr%401:p%40ss%231%3A2%2F3%25@", uri)
 
 
 if __name__ == "__main__":

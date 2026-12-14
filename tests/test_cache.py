@@ -39,6 +39,12 @@ class TestRedisCacheClient(unittest.TestCase):
         miss = cache.get_json("customer:id:999")
         self.assertIsNone(miss)
 
+        # Bozuk JSON cooldown tetiklemeden güvenli şekilde DB fallback (None) dönmeli
+        cache.client.get.return_value = "{bozuk json"
+        corrupt = cache.get_json("customer:id:999")
+        self.assertIsNone(corrupt)
+        self.assertFalse(cache._in_cooldown())
+
     def test_get_json_redis_error_triggers_cooldown_and_fallback(self):
         cache = self._make_cache()
         cache.client.get.side_effect = redis.ConnectionError("Connection refused")

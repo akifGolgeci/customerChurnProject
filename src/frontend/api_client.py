@@ -12,7 +12,7 @@ Neden ayrı bir istemci dosyası yazdık?
 2. Tek noktadan hata yönetimi: API kapalıysa, zaman aşımına uğrarsa veya
    backend'den `ErrorResponseDTO` formatında çoklu alan hatası dönerse, arayüz
    çökmeden kullanıcıya anlaşılır Türkçe mesajlar üretilir.
-3. Tekrarı önleme: 13 farklı endpoint tek bir sınıfta toplanır; view dosyaları
+3. Tekrarı önleme: 15 farklı endpoint tek bir sınıfta toplanır; view dosyaları
    URL, header veya timeout detaylarıyla uğraşmaz.
 ==============================================================================
 """
@@ -134,7 +134,7 @@ class ChurnApiClient:
         timeout: float = 10.0,
         access_token: Optional[str] = None,
         refresh_token: Optional[str] = None,
-        on_tokens_updated: Optional[Callable[[str, str, int], None]] = None,
+        on_tokens_updated: Optional[Callable[[str, str], None]] = None,
     ) -> None:
         # Dışarıdan özel bir adres verilmezse .env'den okunan DEFAULT_API_BASE_URL kullanılır
         self.base_url = (base_url or DEFAULT_API_BASE_URL).rstrip("/")
@@ -250,12 +250,9 @@ class ChurnApiClient:
             ):
                 new_access = str(refresh_res.data["access_token"])
                 new_refresh = str(refresh_res.data["refresh_token"])
-                refresh_minutes = int(
-                    refresh_res.data.get("refresh_expires_in_minutes", 1440)
-                )
                 self.set_tokens(new_access, new_refresh)
                 if self.on_tokens_updated is not None:
-                    self.on_tokens_updated(new_access, new_refresh, refresh_minutes)
+                    self.on_tokens_updated(new_access, new_refresh)
                 return self._request(
                     method=method,
                     path=path,

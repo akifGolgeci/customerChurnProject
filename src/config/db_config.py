@@ -1,4 +1,5 @@
 import os                                # İşletim sistemi çevre değişkenlerini (Environment Variables) okumak için
+from urllib.parse import quote_plus        # Şifre/kullanıcı adındaki özel karakterleri URI-güvenli kodlamak için
 from dotenv import load_dotenv           # .env dosyasındaki gizli ayarları hafızaya yüklemek için
 from sqlalchemy import create_engine     # Veritabanı bağlantı motorunu ve havuzunu (Connection Pool) kurmak için
 
@@ -22,8 +23,10 @@ DB_CONFIG = {
 def get_connection_string():
     """SQLAlchemy'nin PostgreSQL'e bağlanabilmesi için standart URI (bağlantı cümlesi) üretir."""
     # 'postgresql+psycopg2://' diyerek sürücü olarak kurduğumuz psycopg2 kütüphanesini kullanmasını belirtiyoruz.
+    encoded_user = quote_plus(DB_CONFIG["user"])
+    encoded_password = quote_plus(DB_CONFIG["password"])
     return (
-        f"postgresql+psycopg2://{DB_CONFIG['user']}:{DB_CONFIG['password']}@"
+        f"postgresql+psycopg2://{encoded_user}:{encoded_password}@"
         f"{DB_CONFIG['host']}:{DB_CONFIG['port']}/{DB_CONFIG['database']}"
     )
 

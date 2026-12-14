@@ -237,14 +237,15 @@ def write_predictions_to_database(engine, pipeline, threshold, X, customer_ids):
 
     # Tüm veri kümesi için 1 olma (terk etme) olasılıklarını alıyoruz
     probabilities = pipeline.predict_proba(X)[:, 1]
-    # Olasılık optimum eşik değerinden büyük veya eşitse True (Terk Eder), küçükse False
-    predictions = (probabilities >= threshold).astype(bool)
+    rounded_probs = np.round(probabilities, 4)
+    # Karar ve kayıt aynı 4 basamaklı yuvarlanmış olasılık üzerinden tutarlı üretilir (ChurnService ile uyumlu)
+    predictions = (rounded_probs >= threshold).astype(bool)
 
     # Veritabanı tablosuna uyumlu bir DataFrame oluşturuyoruz
     predictions_df = pd.DataFrame({
         'customer_id': customer_ids,
         'predicted_churn': predictions,
-        'churn_probability': np.round(probabilities, 4),
+        'churn_probability': rounded_probs,
         'model_version': MODEL_VERSION
     })
 
