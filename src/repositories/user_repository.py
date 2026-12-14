@@ -37,3 +37,18 @@ class UserRepository:
         except SQLAlchemyError as exc:
             logger.error(f"Kullanıcı okuma hatası: {exc}")
             raise DatabaseOperationError()
+
+    def get_by_id(self, user_id: int) -> Optional[Dict]:
+        """Kullanıcı ID'sine göre kullanıcıyı (şifre hash'i ve rolü dahil) getirir."""
+        query = text("""
+            SELECT user_id, username, password_hash, role
+            FROM users
+            WHERE user_id = :user_id;
+        """)
+        try:
+            with self.engine.connect() as conn:
+                row = conn.execute(query, {"user_id": user_id}).mappings().first()
+                return dict(row) if row else None
+        except SQLAlchemyError as exc:
+            logger.error(f"Kullanıcı ID okuma hatası: {exc}")
+            raise DatabaseOperationError()

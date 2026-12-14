@@ -50,7 +50,7 @@
   <text x="52" y="194" class="card-text">• Tüm okuma &amp; simülasyonlar</text>
   <text x="52" y="212" class="card-text">• Müşteri Ekle / Güncelle / Sil</text>
   <text x="52" y="230" class="card-text">• Tekil &amp; Toplu ML Skorlama</text>
-  <text x="52" y="248" class="card-text">• JWT + 30 dk Sliding Oturum</text>
+  <text x="52" y="248" class="card-text">• JWT 15 dk + Refresh 24 saat</text>
 
   <!-- Analyst Card -->
   <rect x="42" y="294" width="158" height="114" rx="9" fill="#ffffff" stroke="#60a5fa" stroke-width="1.5" />
@@ -79,7 +79,7 @@
   <rect x="276" y="164" width="206" height="98" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5" />
   <text x="288" y="184" class="card-title">Oturum İzolasyonu &amp; Auth</text>
   <text x="288" y="202" class="card-text">• st.session_state (Sekmeye özel)</text>
-  <text x="288" y="219" class="card-text">• 30 dk Hareketsizlik / 120 dk Tavan</text>
+  <text x="288" y="219" class="card-text">• Access 15 dk + Refresh 24 saat</text>
   <text x="288" y="236" class="card-text">• Otomatik Idle Logout (60 sn)</text>
   <text x="288" y="253" class="card-text">• Rol bazlı yan menü (RBAC UI)</text>
 
@@ -98,8 +98,8 @@
   <rect x="276" y="456" width="206" height="110" rx="8" fill="#ffffff" stroke="#16a34a" stroke-width="1.5" />
   <text x="288" y="476" class="card-title">Merkezi ChurnApiClient</text>
   <text x="288" y="494" class="card-text">• requests.Session Keep-Alive</text>
-  <text x="288" y="511" class="card-text">• Bearer JWT + X-Refreshed-Token</text>
-  <text x="288" y="528" class="card-text">  otomatik session_state kaydı</text>
+  <text x="288" y="511" class="card-text">• Bearer JWT + 401'de otomatik</text>
+  <text x="288" y="528" class="card-text">  /refresh ile token yenileme</text>
   <text x="288" y="545" class="card-text">• Türkçe ErrorResponseDTO ayrıştırma</text>
 
   <!-- Slim Image Note -->
@@ -122,13 +122,13 @@
   <!-- Controllers + DTOs -->
   <rect x="544" y="270" width="382" height="76" rx="8" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5" />
   <text x="556" y="290" class="card-title">Controller &amp; Pydantic v2 DTO Katmanı</text>
-  <text x="556" y="308" class="card-text">• auth_controller (/login, /me) • customer_controller (11 endpoint)</text>
+  <text x="556" y="308" class="card-text">• auth (/login, /refresh, /logout, /me) • customer (11)</text>
   <text x="556" y="325" class="card-text">• Çoklu alan doğrulama, extra="forbid", T.C./Yaş, Bakiye ≤ 100M TL</text>
 
   <!-- Services -->
   <rect x="544" y="360" width="212" height="106" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.5" />
   <text x="556" y="380" class="card-title">Service Katmanı</text>
-  <text x="556" y="399" class="card-text">• AuthService (PBKDF2 hash)</text>
+  <text x="556" y="399" class="card-text">• AuthService (PBKDF2 + Rotation)</text>
   <text x="556" y="417" class="card-text">• CustomerService (Cache-Aside,</text>
   <text x="556" y="433" class="card-text">  CRUD + Cache Invalidation)</text>
   <text x="556" y="451" class="card-text">• ChurnService (Singleton ML)</text>
@@ -138,13 +138,13 @@
   <text x="778" y="380" class="card-title">XGBoost ML Engine</text>
   <text x="778" y="399" class="card-text">• features.py (13 sütun,</text>
   <text x="778" y="415" class="card-text">  0 Train-Serving Skew)</text>
-  <text x="778" y="433" class="card-text">• Eşik: 0.6248 (%62,48)</text>
+  <text x="778" y="433" class="card-text">• Eşik: 0.6498 (%64,98)</text>
   <text x="778" y="451" class="card-text">• Tekil (~2ms) &amp; Vektörel</text>
 
   <!-- Repositories -->
   <rect x="544" y="480" width="382" height="86" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.5" />
   <text x="556" y="500" class="card-title">Repository Katmanı (SQLAlchemy Core Pool)</text>
-  <text x="556" y="518" class="card-text">• CustomerRepository &amp; UserRepository (Parametreli SQL)</text>
+  <text x="556" y="518" class="card-text">• Customer, User &amp; RefreshToken Repo (Parametreli SQL)</text>
   <text x="556" y="535" class="card-text">• ACID Transaction (3 tabloya atomik INSERT/UPDATE + ROLLBACK)</text>
   <text x="556" y="552" class="card-text">• LATERAL JOIN &amp; CTE sayfalama + allowlist güncelleme koruması</text>
 
@@ -159,33 +159,35 @@
   <text x="990" y="148" class="mono">service_healthy Bağımlılığı</text>
 
   <!-- Redis Card -->
-  <rect x="988" y="168" width="228" height="194" rx="10" fill="#ffffff" stroke="#ef4444" stroke-width="1.5" />
-  <rect x="988" y="168" width="228" height="28" rx="10" fill="#dc2626" />
-  <text x="1002" y="186" class="badge-text">REDIS 7 CACHE (churn_redis :6379)</text>
-  <text x="1000" y="214" class="card-text">• Anahtarlar: customer:id:{id}</text>
-  <text x="1000" y="230" class="card-text">  &amp; customer:tc:{tc} (TTL: 300 sn)</text>
-  <text x="1000" y="249" class="card-text">• Cache HIT → ~1 ms yanıt</text>
-  <text x="1000" y="268" class="card-text">• PUT / DELETE → Invalidation</text>
-  <text x="1000" y="287" class="card-text">• Predict-All → SCAN ile toplu silme</text>
-  <text x="1000" y="308" class="card-title" fill="#b91c1c">Circuit Breaker + Fallback:</text>
-  <text x="1000" y="326" class="card-text">• 1.5 sn PING hard-timeout</text>
-  <text x="1000" y="344" class="card-text">• Çökerse 15 sn cooldown → DB</text>
+  <rect x="988" y="164" width="228" height="188" rx="10" fill="#ffffff" stroke="#ef4444" stroke-width="1.5" />
+  <rect x="988" y="164" width="228" height="26" rx="10" fill="#dc2626" />
+  <text x="1002" y="181" class="badge-text">REDIS 7 CACHE (churn_redis :6379)</text>
+  <text x="1000" y="208" class="card-text">• Anahtarlar: customer:id:{id}</text>
+  <text x="1000" y="224" class="card-text">  &amp; customer:tc:{tc} (TTL: 300 sn)</text>
+  <text x="1000" y="242" class="card-text">• Cache HIT → ~1 ms yanıt</text>
+  <text x="1000" y="260" class="card-text">• PUT / DELETE → Invalidation</text>
+  <text x="1000" y="278" class="card-text">• Predict-All → SCAN ile toplu silme</text>
+  <text x="1000" y="298" class="card-title" fill="#b91c1c">Circuit Breaker + Fallback:</text>
+  <text x="1000" y="316" class="card-text">• 1.5 sn PING hard-timeout</text>
+  <text x="1000" y="334" class="card-text">• Çökerse 15 sn cooldown → DB</text>
 
   <!-- PostgreSQL Card -->
-  <rect x="988" y="388" width="228" height="244" rx="10" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5" />
-  <rect x="988" y="388" width="228" height="28" rx="10" fill="#1d4ed8" />
-  <text x="1002" y="406" class="badge-text">POSTGRESQL 16 (churn_postgres :5432)</text>
-  <text x="1000" y="434" class="card-title">3NF İlişkisel Şema + Auth:</text>
-  <text x="1000" y="454" class="mono">1. customers</text>
-  <text x="1008" y="470" class="card-text">PK id, UNIQUE tc_no, dob, city</text>
-  <text x="1000" y="490" class="mono">2. customer_accounts (1:1)</text>
-  <text x="1008" y="506" class="card-text">FK ON DELETE CASCADE, NUMERIC(12,2)</text>
-  <text x="1000" y="526" class="mono">3. churn_predictions (1:N)</text>
-  <text x="1008" y="542" class="card-text">Tahmin tarihçesi (Audit Log)</text>
-  <text x="1000" y="562" class="mono">4. users</text>
-  <text x="1008" y="578" class="card-text">username, PBKDF2 hash, role</text>
-  <rect x="1000" y="592" width="204" height="28" rx="6" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
-  <text x="1010" y="610" class="mono">Volume: postgres_data (Kalıcı)</text>
+  <rect x="988" y="366" width="228" height="272" rx="10" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5" />
+  <rect x="988" y="366" width="228" height="26" rx="10" fill="#1d4ed8" />
+  <text x="1002" y="383" class="badge-text">POSTGRESQL 16 (churn_postgres :5432)</text>
+  <text x="1000" y="409" class="card-title">3NF İlişkisel Şema + Auth:</text>
+  <text x="1000" y="428" class="mono">1. customers</text>
+  <text x="1008" y="443" class="card-text">PK id, UNIQUE tc_no, dob, city</text>
+  <text x="1000" y="462" class="mono">2. customer_accounts (1:1)</text>
+  <text x="1008" y="477" class="card-text">FK ON DELETE CASCADE, NUMERIC(12,2)</text>
+  <text x="1000" y="496" class="mono">3. churn_predictions (1:N)</text>
+  <text x="1008" y="511" class="card-text">Tahmin tarihçesi (Audit Log)</text>
+  <text x="1000" y="530" class="mono">4. users</text>
+  <text x="1008" y="545" class="card-text">username, PBKDF2 hash, role</text>
+  <text x="1000" y="564" class="mono">5. refresh_tokens (1:N)</text>
+  <text x="1008" y="579" class="card-text">SHA-256 hash, rotated &amp; revoked</text>
+  <rect x="1000" y="596" width="204" height="28" rx="6" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+  <text x="1010" y="614" class="mono">Volume: postgres_data (Kalıcı)</text>
 
   <!-- ==================== ARROWS / FLOWS ==================== -->
   <!-- User -> Frontend -->
@@ -203,7 +205,7 @@
   <!-- Frontend API Client <-> Backend Security Gate -->
   <line x1="482" y1="498" x2="520" y2="498" stroke="#059669" stroke-width="2" />
   <path d="M 520 498 L 520 208 L 542 208" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
-  <text x="488" y="286" class="arrow-label" transform="rotate(-90 488 286)">JSON + Bearer JWT / X-Refreshed-Token</text>
+  <text x="488" y="286" class="arrow-label" transform="rotate(-90 488 286)">JSON + Bearer JWT / Refresh</text>
 
   <!-- Services <-> XGBoost -->
   <line x1="756" y1="414" x2="768" y2="414" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)" />
@@ -221,7 +223,7 @@
   <text x="46" y="742" class="badge-text" font-size="12">KALİTE, GÜVENLİK &amp; OTOMASYON:</text>
   <text x="275" y="742" class="card-text" fill="#e2e8f0" style="fill:#e2e8f0;">Multi-Stage Dockerfile (non-root appuser &amp; HEALTHCHECK)</text>
   <text x="640" y="742" class="card-text" fill="#94a3b8" style="fill:#94a3b8;">|</text>
-  <text x="658" y="742" class="card-text" fill="#e2e8f0" style="fill:#e2e8f0;">7 Katmanlı Test Paketi (72 Birim Testi)</text>
+  <text x="658" y="742" class="card-text" fill="#e2e8f0" style="fill:#e2e8f0;">7 Katmanlı Test Paketi (82 Birim Testi)</text>
   <text x="915" y="742" class="card-text" fill="#94a3b8" style="fill:#94a3b8;">|</text>
   <text x="932" y="742" class="card-text" fill="#e2e8f0" style="fill:#e2e8f0;">GitHub Actions CI (Ruff + Unittest + Compose)</text>
 </svg>

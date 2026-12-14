@@ -14,7 +14,12 @@ import unittest
 
 from pydantic import ValidationError
 
-from src.dtos.auth_dto import LoginRequestDTO
+from src.dtos.auth_dto import (
+    LoginRequestDTO,
+    LoginResponseDTO,
+    RefreshTokenRequestDTO,
+    UserInfoDTO,
+)
 from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
     CustomerUpdateRequestDTO,
@@ -141,6 +146,28 @@ class TestDTOValidations(unittest.TestCase):
 
         with self.assertRaises(ValidationError):
             LoginRequestDTO(username="admin", password="Secret123!", role="admin")
+
+    def test_refresh_token_dto_and_login_response_dto(self):
+        dto = RefreshTokenRequestDTO(refresh_token="  valid_refresh_token_1234567890  ")
+        self.assertEqual(dto.refresh_token, "valid_refresh_token_1234567890")
+
+        for bad_token in ("   ", "kisa", "token with space 1234567890", "token\nnewline1234567890"):
+            with self.assertRaises(ValidationError):
+                RefreshTokenRequestDTO(refresh_token=bad_token)
+
+        with self.assertRaises(ValidationError):
+            RefreshTokenRequestDTO(refresh_token="valid_refresh_token_1234567890", extra="no")
+
+        resp = LoginResponseDTO(
+            access_token="access.jwt.token",
+            refresh_token="opaque_refresh_token_1234567890",
+            expires_in_minutes=15,
+            refresh_expires_in_minutes=1440,
+            user=UserInfoDTO(user_id=1, username="admin", role="admin"),
+        )
+        self.assertEqual(resp.token_type, "Bearer")
+        self.assertEqual(resp.expires_in_minutes, 15)
+        self.assertEqual(resp.refresh_expires_in_minutes, 1440)
 
     def test_financial_upper_bounds_enforced_across_dtos(self):
         # Tam üst sınır değerleri kabul edilmeli

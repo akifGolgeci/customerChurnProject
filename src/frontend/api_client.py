@@ -63,6 +63,7 @@ FIELD_LABELS_TR: Dict[str, str] = {
     "body": "Genel",
     "username": "Kullanıcı Adı",
     "password": "Şifre",
+    "refresh_token": "Yenileme Belirteci",
 }
 
 
@@ -88,7 +89,6 @@ class ApiResult:
     # yazmak tehlikelidir çünkü tüm nesneler aynı listeyi paylaşır.
     # default_factory=list her yeni ApiResult nesnesi için sıfırdan boş liste üretir.
     field_errors: List[Dict[str, str]] = field(default_factory=list)
-    refreshed_token: Optional[str] = None
 
     def format_error_markdown(self) -> str:
         """
@@ -126,34 +126,40 @@ class ApiResult:
 
 
 class ChurnApiClient:
-    """Flask REST API'deki 13 endpoint'i saran merkezi HTTP istemcisi."""
+    """Flask REST API'deki 15 endpoint'i saran merkezi HTTP istemcisi."""
 
     def __init__(
         self,
         base_url: Optional[str] = None,
         timeout: float = 10.0,
         access_token: Optional[str] = None,
-        on_token_refresh: Optional[Callable[[str], None]] = None,
+        refresh_token: Optional[str] = None,
+        on_tokens_updated: Optional[Callable[[str, str, int], None]] = None,
     ) -> None:
         # Dışarıdan özel bir adres verilmezse .env'den okunan DEFAULT_API_BASE_URL kullanılır
         self.base_url = (base_url or DEFAULT_API_BASE_URL).rstrip("/")
         # Sunucu yanıt vermezse sonsuza kadar beklememek için varsayılan 10 sn sınır
         self.timeout = timeout
-        # Oturum açan kullanıcının JWT Bearer token'ı (varsa korunan endpoint'lere eklenir)
+        # Oturum açan kullanıcının 15 dk Access Token ve 24 saat Refresh Token çifti
         self.access_token = access_token
-        # Backend `X-Refreshed-Token` döndüğünde (ör. st.session_state'e) yazacak geri çağırım
-        self.on_token_refresh = on_token_refresh
+        self.refresh_token = refresh_token
+        # Refresh sonrası taze token çiftini (ör. st.session_state'e) yazacak geri çağırım
+        self.on_tokens_updated = on_tokens_updated
         # requests.Session(): Her istekte sıfırdan TCP bağlantısı açıp kapatmak yerine
         # açık bağlantıyı tekrar kullanarak (Keep-Alive) sayfa geçişlerini hızlandırır.
         self.session = requests.Session()
 
-    def set_token(self, token: Optional[str]) -> None:
-        """Giriş sonrası alınan JWT token'ı istemciye bağlar."""
-        self.access_token = token
+    def set_tokens(
+        self, access_token: Optional[str], refresh_token: Optional[str] = None
+    ) -> None:
+        """Giriş veya yenileme sonrası alınan Access ve Refresh Token'ı istemciye bağlar."""
+        self.access_token = access_token
+        self.refresh_token = refresh_token
 
-    def clear_token(self) -> None:
-        """Çıkış yapıldığında veya oturum süresi dolduğunda token'ı temizler."""
+    def clear_tokens(self) -> None:
+        """Çıkış yapıldığında veya oturum süresi dolduğunda token çiftini temizler."""
         self.access_token = None
+        self.refresh_token = None
 
     def _request(
         self,
@@ -163,6 +169,7 @@ class ChurnApiClient:
         json_body: Optional[Dict[str, Any]] = None,
         timeout: Optional[float] = None,
         include_auth: bool = True,
+        _allow_refresh: bool = True,
     ) -> ApiResult:
         """
         Tüm HTTP isteklerini gönderen ortak yardımcı metod.
@@ -226,13 +233,41 @@ class ChurnApiClient:
                 error_message=f"İstek sırasında ağ hatası oluştu: {exc}",
             )
 
-        # Sliding Session: Backend başarılı korumalı isteklerde taze token gönderirse
-        # hem istemci belleğini hem de (varsa) Streamlit session_state'ini anında güncelle.
-        refreshed_token = response.headers.get("X-Refreshed-Token")
-        if refreshed_token and include_auth:
-            self.access_token = refreshed_token
-            if self.on_token_refresh is not None:
-                self.on_token_refresh(refreshed_token)
+        # 15 dakikalık Access Token süresi dolduysa (401) ve elimizde Refresh Token varsa,
+        # sessizce `/api/auth/refresh` çağırıp token çiftini yenile ve asıl isteği 1 kez tekrarla.
+        if (
+            response.status_code == 401
+            and include_auth
+            and _allow_refresh
+            and self.refresh_token
+        ):
+            refresh_res = self.refresh_session(self.refresh_token)
+            if (
+                refresh_res.ok
+                and isinstance(refresh_res.data, dict)
+                and refresh_res.data.get("access_token")
+                and refresh_res.data.get("refresh_token")
+            ):
+                new_access = str(refresh_res.data["access_token"])
+                new_refresh = str(refresh_res.data["refresh_token"])
+                refresh_minutes = int(
+                    refresh_res.data.get("refresh_expires_in_minutes", 1440)
+                )
+                self.set_tokens(new_access, new_refresh)
+                if self.on_tokens_updated is not None:
+                    self.on_tokens_updated(new_access, new_refresh, refresh_minutes)
+                return self._request(
+                    method=method,
+                    path=path,
+                    params=params,
+                    json_body=json_body,
+                    timeout=timeout,
+                    include_auth=include_auth,
+                    _allow_refresh=False,
+                )
+            if refresh_res.status_code == 401:
+                self.clear_tokens()
+            return refresh_res
 
         # Sunucudan cevap geldi; gövdeyi JSON olarak çözmeyi dene.
         # Eğer sunucu JSON yerine düz HTML hata sayfası dönerse ValueError yakalanır
@@ -252,7 +287,6 @@ class ChurnApiClient:
                 ok=True,
                 status_code=response.status_code,
                 data=payload_dict,
-                refreshed_token=refreshed_token if include_auth else None,
             )
 
         # HTTP 400, 404, 409, 500, 503 gibi hata durumları:
@@ -277,10 +311,10 @@ class ChurnApiClient:
         )
 
     # --------------------------------------------------------------------------
-    # 13 Flask Endpoint Metodu
+    # 15 Flask Endpoint Metodu
     # --------------------------------------------------------------------------
-    # Aşağıdaki her metod, backend'deki customer_controller.py içindeki bir route'a
-    # birebir karşılık gelir. Ekranlar URL stringlerini bilmek zorunda kalmaz.
+    # Aşağıdaki her metod, backend'deki controller route'larına birebir karşılık
+    # gelir. Ekranlar URL stringlerini bilmek zorunda kalmaz.
 
     def get_health(self) -> ApiResult:
         """1. GET /api/health -> PostgreSQL, XGBoost ve Redis sağlık kontrolü (8 sn timeout)."""
@@ -364,14 +398,52 @@ class ChurnApiClient:
         return self._request("POST", "/api/customers/predict-all", timeout=30.0)
 
     def login(self, username: str, password: str) -> ApiResult:
-        """12. POST /api/auth/login -> Kullanıcı adı ve şifre ile JWT Bearer token alır."""
+        """12. POST /api/auth/login -> Kullanıcı adı ve şifre ile Access + Refresh Token alır."""
         return self._request(
             "POST",
             "/api/auth/login",
             json_body={"username": username, "password": password},
             include_auth=False,
+            _allow_refresh=False,
         )
 
+    def refresh_session(self, refresh_token: Optional[str] = None) -> ApiResult:
+        """13. POST /api/auth/refresh -> Refresh Token ile yeni Access + Refresh Token çifti alır."""
+        token = refresh_token if refresh_token is not None else self.refresh_token
+        if not token:
+            return ApiResult(
+                ok=False,
+                status_code=401,
+                error_message="Yenileme belirteci bulunamadı.",
+            )
+        return self._request(
+            "POST",
+            "/api/auth/refresh",
+            json_body={"refresh_token": token},
+            include_auth=False,
+            _allow_refresh=False,
+        )
+
+    def logout(self, refresh_token: Optional[str] = None) -> ApiResult:
+        """14. POST /api/auth/logout -> Sunucu tarafında Refresh Token'ı iptal eder ve istemciyi temizler."""
+        token = refresh_token if refresh_token is not None else self.refresh_token
+        if not token:
+            self.clear_tokens()
+            return ApiResult(
+                ok=True,
+                status_code=200,
+                data={"message": "Oturum kapatıldı.", "revoked": False},
+            )
+        result = self._request(
+            "POST",
+            "/api/auth/logout",
+            json_body={"refresh_token": token},
+            include_auth=False,
+            _allow_refresh=False,
+        )
+        self.clear_tokens()
+        return result
+
     def get_me(self) -> ApiResult:
-        """13. GET /api/auth/me -> Aktif JWT token sahibinin kimlik ve rol bilgisini getirir."""
+        """15. GET /api/auth/me -> Aktif JWT token sahibinin kimlik ve rol bilgisini getirir."""
         return self._request("GET", "/api/auth/me")

@@ -112,8 +112,8 @@ st.markdown(
 @st.fragment(run_every=60)
 def _render_health_panel(base_url: str) -> None:
     """4 bileşenin (Flask API, PostgreSQL, XGBoost, Redis) durumunu aynı anda gösterir."""
-    # Kullanıcı ekrana hiç dokunmasa bile 30 dk hareketsizlik (veya 2 saat üst sınır)
-    # dolduğunda oturumu kapat ve tüm uygulamayı Login ekranına yönlendir.
+    # Kullanıcı ekrana hiç dokunmasa bile 24 saatlik Refresh Token süresi dolduğunda
+    # oturumu kapat ve tüm uygulamayı Login ekranına yönlendir.
     if enforce_session_timeout():
         st.rerun(scope="app")
         return
@@ -205,9 +205,9 @@ def _render_login_screen(client: ChurnApiClient) -> None:
 
     with center_col:
         st.title("🏦 Banka Churn Tahmin Sistemi")
-        st.caption("Personel Girişi — Yetkili Banka Oturumu (30 dk)")
+        st.caption("Personel Girişi — JWT Access (15 dk) & Refresh Token (24 saat)")
 
-        # Çıkış yapıldıysa veya 30 dakikalık token süresi dolduysa bilgi bandı göster
+        # Çıkış yapıldıysa veya 24 saatlik Refresh Token süresi dolduysa bilgi bandı göster
         notice = st.session_state.get("auth_notice")
         notice_type = st.session_state.get("auth_notice_type", "info")
         if notice:
@@ -237,12 +237,21 @@ def _render_login_screen(client: ChurnApiClient) -> None:
                 return
 
             token = login_result.data.get("access_token")
+            refresh_token = login_result.data.get("refresh_token")
+            refresh_minutes = int(
+                login_result.data.get("refresh_expires_in_minutes", 1440)
+            )
             user = login_result.data.get("user")
-            if not token or not isinstance(user, dict):
+            if not token or not refresh_token or not isinstance(user, dict):
                 st.error("Sunucudan geçerli oturum bilgisi alınamadı.")
                 return
 
-            set_login_session(token, user)
+            set_login_session(
+                token,
+                refresh_token,
+                user,
+                refresh_expires_in_minutes=refresh_minutes,
+            )
             st.rerun()
 
 
@@ -262,6 +271,7 @@ def _render_sidebar(client: ChurnApiClient) -> Optional[str]:
 
             st.markdown(f"👤 **{username}** &nbsp;|&nbsp; `{role_badge}`")
             if st.button("🚪 Çıkış Yap", use_container_width=True):
+                client.logout()
                 clear_login_session(notice="Güvenli şekilde çıkış yapıldı.")
                 st.rerun()
 

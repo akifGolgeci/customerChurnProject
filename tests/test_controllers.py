@@ -171,14 +171,18 @@ class TestCustomerControllersAndErrorHandlers(unittest.TestCase):
         self.assertEqual(resp_405.status_code, 405)
         self.assertEqual(resp_405.get_json()["error_code"], "METHOD_NOT_ALLOWED")
 
-    def test_openapi_spec_exposes_bearer_auth_sliding_header_and_financial_caps(self):
+    def test_openapi_spec_exposes_bearer_auth_refresh_logout_and_financial_caps(self):
         resp = self.client.get("/api/openapi.json")
         self.assertEqual(resp.status_code, 200)
         spec = resp.get_json()
 
         self.assertEqual(spec["openapi"], "3.1.0")
         self.assertIn("BearerAuth", spec["components"]["securitySchemes"])
-        self.assertIn("X-Refreshed-Token", spec["components"]["headers"])
+        self.assertNotIn("headers", spec["components"])
+        self.assertIn("/api/auth/refresh", spec["paths"])
+        self.assertIn("/api/auth/logout", spec["paths"])
+        self.assertIn("RefreshTokenRequestDTO", spec["components"]["schemas"])
+        self.assertIn("LogoutResponseDTO", spec["components"]["schemas"])
 
         create_props = spec["components"]["schemas"]["CustomerCreateRequestDTO"]["properties"]
         self.assertEqual(create_props["balance"]["maximum"], 100_000_000.0)
@@ -211,7 +215,7 @@ class TestHealthEndpointStatesAndApiClient(unittest.TestCase):
         register_global_error_handlers(app)
         return app.test_client()
 
-    def test_health_up_degraded_and_down_states_and_no_refreshed_token(self):
+    def test_health_up_degraded_and_down_states(self):
         # 1. UP (DB + ML + Redis açık)
         up_resp = self._build_health_client(True, True, True).get("/api/health")
         self.assertEqual(up_resp.status_code, 200)
@@ -228,24 +232,65 @@ class TestHealthEndpointStatesAndApiClient(unittest.TestCase):
         self.assertEqual(down_resp.status_code, 503)
         self.assertEqual(down_resp.get_json()["status"], "DOWN")
 
-    def test_api_client_syncs_refreshed_token_callback(self):
+    def test_api_client_auto_refreshes_on_401_and_retries_once(self):
         captured = []
         client = ChurnApiClient(
             base_url="http://localhost:5000",
-            access_token="eski-token",
-            on_token_refresh=lambda tok: captured.append(tok),
+            access_token="eski-access",
+            refresh_token="eski-refresh-token-1234567890",
+            on_tokens_updated=lambda acc, ref, mins: captured.append((acc, ref, mins)),
         )
-        fake_response = MagicMock()
-        fake_response.status_code = 200
-        fake_response.headers = {"X-Refreshed-Token": "yeni-taze-token"}
-        fake_response.json.return_value = {"username": "analyst", "role": "analyst"}
-        client.session.request = MagicMock(return_value=fake_response)
+
+        resp_401 = MagicMock()
+        resp_401.status_code = 401
+        resp_401.json.return_value = {"message": "Oturum doldu"}
+
+        resp_refresh = MagicMock()
+        resp_refresh.status_code = 200
+        resp_refresh.json.return_value = {
+            "access_token": "yeni-access",
+            "refresh_token": "yeni-refresh-token-1234567890",
+            "refresh_expires_in_minutes": 1440,
+        }
+
+        resp_200 = MagicMock()
+        resp_200.status_code = 200
+        resp_200.json.return_value = {"username": "analyst", "role": "analyst"}
+
+        client.session.request = MagicMock(side_effect=[resp_401, resp_refresh, resp_200])
 
         result = client.get_me()
         self.assertTrue(result.ok)
-        self.assertEqual(result.refreshed_token, "yeni-taze-token")
-        self.assertEqual(client.access_token, "yeni-taze-token")
-        self.assertEqual(captured, ["yeni-taze-token"])
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(client.access_token, "yeni-access")
+        self.assertEqual(client.refresh_token, "yeni-refresh-token-1234567890")
+        self.assertEqual(
+            captured, [("yeni-access", "yeni-refresh-token-1234567890", 1440)]
+        )
+        self.assertEqual(client.session.request.call_count, 3)
+
+    def test_api_client_clears_tokens_when_refresh_fails_401_without_loop(self):
+        client = ChurnApiClient(
+            base_url="http://localhost:5000",
+            access_token="eski-access",
+            refresh_token="iptal-edilen-refresh-1234567890",
+        )
+        resp_401 = MagicMock()
+        resp_401.status_code = 401
+        resp_401.json.return_value = {"message": "Oturum doldu"}
+
+        resp_refresh_401 = MagicMock()
+        resp_refresh_401.status_code = 401
+        resp_refresh_401.json.return_value = {"message": "Refresh geçersiz"}
+
+        client.session.request = MagicMock(side_effect=[resp_401, resp_refresh_401])
+
+        result = client.get_me()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status_code, 401)
+        self.assertIsNone(client.access_token)
+        self.assertIsNone(client.refresh_token)
+        self.assertEqual(client.session.request.call_count, 2)
 
 
 class TestTurkishDatePickerHelpers(unittest.TestCase):

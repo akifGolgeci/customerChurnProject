@@ -10,12 +10,14 @@ ve genel SQL hata dönüşümlerini (`DatabaseOperationError`) test eder.
 """
 
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from src.exceptions.exceptions import DatabaseOperationError, DuplicateTcNoError
 from src.repositories.customer_repository import CustomerRepository
+from src.repositories.refresh_token_repository import RefreshTokenRepository
 from src.repositories.user_repository import UserRepository
 
 
@@ -200,6 +202,94 @@ class TestUserRepository(unittest.TestCase):
         conn.execute.side_effect = SQLAlchemyError("DB down")
         with self.assertRaises(DatabaseOperationError):
             repo.get_by_username("admin")
+
+    def test_get_by_id_found_missing_and_db_error(self):
+        engine, conn = _make_mock_engine()
+        repo = UserRepository(engine)
+
+        conn.execute.return_value.mappings.return_value.first.return_value = {
+            "user_id": 2,
+            "username": "analyst",
+            "password_hash": "pbkdf2:...",
+            "role": "analyst",
+        }
+        user = repo.get_by_id(2)
+        self.assertEqual(user["username"], "analyst")
+
+        conn.execute.return_value.mappings.return_value.first.return_value = None
+        self.assertIsNone(repo.get_by_id(999))
+
+        conn.execute.side_effect = SQLAlchemyError("DB down")
+        with self.assertRaises(DatabaseOperationError):
+            repo.get_by_id(2)
+
+
+class TestRefreshTokenRepository(unittest.TestCase):
+    """RefreshTokenRepository ACID rotasyon, iptal ve hata testleri."""
+
+    def test_create_and_get_by_hash(self):
+        engine, conn = _make_mock_engine()
+        repo = RefreshTokenRepository(engine)
+        exp = datetime.now(timezone.utc)
+
+        insert_res = MagicMock()
+        insert_res.scalar_one.return_value = 77
+        conn.execute.return_value = insert_res
+        self.assertEqual(repo.create_token(1, "a" * 64, exp), 77)
+
+        conn.execute.return_value.mappings.return_value.first.return_value = {
+            "token_id": 77,
+            "user_id": 1,
+            "token_hash": "a" * 64,
+            "revoked": False,
+        }
+        found = repo.get_by_hash("a" * 64)
+        self.assertEqual(found["token_id"], 77)
+
+        conn.execute.return_value.mappings.return_value.first.return_value = None
+        self.assertIsNone(repo.get_by_hash("b" * 64))
+
+    def test_rotate_token_success_and_already_revoked_returns_none(self):
+        engine, conn = _make_mock_engine()
+        repo = RefreshTokenRepository(engine)
+        exp = datetime.now(timezone.utc)
+
+        # Başarılı atomik rotasyon
+        revoke_res = MagicMock()
+        revoke_res.first.return_value = (10,)
+        insert_res = MagicMock()
+        insert_res.scalar_one.return_value = 11
+        conn.execute.side_effect = [revoke_res, insert_res]
+        self.assertEqual(repo.rotate_token(10, 1, "c" * 64, exp), 11)
+        self.assertEqual(conn.execute.call_count, 2)
+
+        # Zaten iptal edilmiş token -> None döner ve yeni token eklemez
+        already_revoked_res = MagicMock()
+        already_revoked_res.first.return_value = None
+        conn.execute.side_effect = [already_revoked_res]
+        self.assertIsNone(repo.rotate_token(10, 1, "d" * 64, exp))
+        self.assertEqual(conn.execute.call_count, 3)
+
+    def test_revoke_and_purge_methods_and_sqlalchemy_error(self):
+        engine, conn = _make_mock_engine()
+        repo = RefreshTokenRepository(engine)
+
+        res_true = MagicMock()
+        res_true.rowcount = 1
+        res_many = MagicMock()
+        res_many.rowcount = 3
+        res_zero = MagicMock()
+        res_zero.rowcount = 0
+        conn.execute.side_effect = [res_true, res_zero, res_many, res_many]
+
+        self.assertTrue(repo.revoke_by_hash("a" * 64))
+        self.assertFalse(repo.revoke_by_hash("b" * 64))
+        self.assertEqual(repo.revoke_all_for_user(1), 3)
+        self.assertEqual(repo.purge_expired_tokens(), 3)
+
+        conn.execute.side_effect = SQLAlchemyError("DB error")
+        with self.assertRaises(DatabaseOperationError):
+            repo.revoke_by_hash("a" * 64)
 
 
 if __name__ == "__main__":

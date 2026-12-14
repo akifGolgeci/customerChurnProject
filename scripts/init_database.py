@@ -171,11 +171,23 @@ def create_database_schema(engine):
     );
     """
 
+    create_refresh_tokens_table = """
+    CREATE TABLE IF NOT EXISTS refresh_tokens (
+        token_id SERIAL PRIMARY KEY,
+        user_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        token_hash VARCHAR(64) UNIQUE NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        revoked BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    );
+    """
+
     create_indexes_query = """
     CREATE INDEX IF NOT EXISTS idx_accounts_is_churned ON customer_accounts(is_churned);
     CREATE INDEX IF NOT EXISTS idx_accounts_is_active ON customer_accounts(is_active_member);
     CREATE INDEX IF NOT EXISTS idx_predictions_latest ON churn_predictions(customer_id, prediction_date DESC, prediction_id DESC);
     CREATE INDEX IF NOT EXISTS idx_predictions_churn_prob ON churn_predictions(predicted_churn, churn_probability DESC);
+    CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_active ON refresh_tokens(user_id, revoked, expires_at);
     """
 
     with engine.begin() as connection:
@@ -184,6 +196,7 @@ def create_database_schema(engine):
         connection.execute(text(create_accounts_table))
         connection.execute(text(create_predictions_table))
         connection.execute(text(create_users_table))
+        connection.execute(text(create_refresh_tokens_table))
 
         print("[*] B-Tree performans indeksleri kontrol ediliyor...")
         connection.execute(text(create_indexes_query))

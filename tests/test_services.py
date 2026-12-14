@@ -14,11 +14,12 @@ mock ChurnService ile izole ederek tüm iş kurallarını test eder:
 """
 
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 from werkzeug.security import generate_password_hash
 
-from src.dtos.auth_dto import LoginRequestDTO
+from src.dtos.auth_dto import LoginRequestDTO, RefreshTokenRequestDTO
 from src.dtos.customer_dto import CustomerCreateRequestDTO, CustomerUpdateRequestDTO
 from src.exceptions.exceptions import (
     BusinessValidationError,
@@ -26,6 +27,7 @@ from src.exceptions.exceptions import (
     DuplicateTcNoError,
     UnauthorizedError,
 )
+from src.security.jwt_utils import hash_refresh_token
 from src.services.auth_service import AuthService
 from src.services.customer_service import CustomerService
 
@@ -342,9 +344,9 @@ class TestCustomerService(unittest.TestCase):
 
 
 class TestAuthService(unittest.TestCase):
-    """AuthService giriş ve anti-enumeration hata testleri."""
+    """AuthService giriş, Refresh Token Rotation, Reuse Detection ve Logout testleri."""
 
-    def test_login_success_wrong_password_and_unknown_user_same_error(self):
+    def test_login_stores_sha256_hash_and_anti_enumeration(self):
         user_repo = MagicMock()
         user_repo.get_by_username.return_value = {
             "user_id": 1,
@@ -352,14 +354,29 @@ class TestAuthService(unittest.TestCase):
             "password_hash": generate_password_hash("Admin123!"),
             "role": "admin",
         }
+        refresh_repo = MagicMock()
+        refresh_repo.create_token.return_value = 10
 
-        auth_service = AuthService(user_repository=user_repo)
+        auth_service = AuthService(
+            user_repository=user_repo,
+            refresh_token_repository=refresh_repo,
+        )
         ok_resp = auth_service.login(
             LoginRequestDTO(username="admin", password="Admin123!")
         )
         self.assertEqual(ok_resp.token_type, "Bearer")
+        self.assertEqual(ok_resp.expires_in_minutes, 15)
+        self.assertEqual(ok_resp.refresh_expires_in_minutes, 1440)
         self.assertEqual(ok_resp.user.role, "admin")
         self.assertTrue(len(ok_resp.access_token) > 20)
+        self.assertTrue(len(ok_resp.refresh_token) >= 40)
+
+        refresh_repo.create_token.assert_called_once()
+        stored_kwargs = refresh_repo.create_token.call_args.kwargs
+        self.assertEqual(
+            stored_kwargs["token_hash"], hash_refresh_token(ok_resp.refresh_token)
+        )
+        self.assertNotEqual(stored_kwargs["token_hash"], ok_resp.refresh_token)
 
         with self.assertRaises(UnauthorizedError) as wrong_pw_ctx:
             auth_service.login(LoginRequestDTO(username="admin", password="YanlisSifre"))
@@ -369,6 +386,104 @@ class TestAuthService(unittest.TestCase):
             auth_service.login(LoginRequestDTO(username="olmayan", password="Admin123!"))
 
         self.assertEqual(wrong_pw_ctx.exception.message, unknown_ctx.exception.message)
+
+    def test_refresh_happy_path_rotates_token_and_loads_fresh_user(self):
+        raw_refresh = "sample_valid_refresh_token_1234567890"
+        user_repo = MagicMock()
+        user_repo.get_by_id.return_value = {
+            "user_id": 2,
+            "username": "analyst",
+            "password_hash": "pbkdf2:...",
+            "role": "analyst",
+        }
+        refresh_repo = MagicMock()
+        refresh_repo.get_by_hash.return_value = {
+            "token_id": 50,
+            "user_id": 2,
+            "token_hash": hash_refresh_token(raw_refresh),
+            "expires_at": datetime.now(timezone.utc) + timedelta(minutes=30),
+            "revoked": False,
+        }
+        refresh_repo.rotate_token.return_value = 51
+
+        auth_service = AuthService(user_repo, refresh_repo)
+        res = auth_service.refresh(RefreshTokenRequestDTO(refresh_token=raw_refresh))
+
+        self.assertEqual(res.user.username, "analyst")
+        self.assertEqual(res.expires_in_minutes, 15)
+        self.assertEqual(res.refresh_expires_in_minutes, 1440)
+        self.assertNotEqual(res.refresh_token, raw_refresh)
+        user_repo.get_by_id.assert_called_once_with(2)
+        refresh_repo.rotate_token.assert_called_once()
+        rotate_kwargs = refresh_repo.rotate_token.call_args.kwargs
+        self.assertEqual(rotate_kwargs["old_token_id"], 50)
+        self.assertEqual(
+            rotate_kwargs["new_token_hash"], hash_refresh_token(res.refresh_token)
+        )
+
+    def test_refresh_rejects_unknown_reused_expired_and_race_conflict(self):
+        raw_refresh = "sample_valid_refresh_token_1234567890"
+        req = RefreshTokenRequestDTO(refresh_token=raw_refresh)
+
+        # 1. Bilinmeyen token -> 401
+        user_repo, refresh_repo = MagicMock(), MagicMock()
+        refresh_repo.get_by_hash.return_value = None
+        auth_service = AuthService(user_repo, refresh_repo)
+        with self.assertRaises(UnauthorizedError):
+            auth_service.refresh(req)
+
+        # 2. Daha önce iptal edilmiş token (Reuse Detection) -> revoke_all_for_user + 401
+        refresh_repo.reset_mock()
+        refresh_repo.get_by_hash.return_value = {
+            "token_id": 50,
+            "user_id": 2,
+            "token_hash": hash_refresh_token(raw_refresh),
+            "expires_at": datetime.now(timezone.utc) + timedelta(minutes=30),
+            "revoked": True,
+        }
+        with self.assertRaises(UnauthorizedError):
+            auth_service.refresh(req)
+        refresh_repo.revoke_all_for_user.assert_called_once_with(2)
+
+        # 3. Süresi dolmuş token -> revoke_by_hash + 401
+        refresh_repo.reset_mock()
+        refresh_repo.get_by_hash.return_value = {
+            "token_id": 50,
+            "user_id": 2,
+            "token_hash": hash_refresh_token(raw_refresh),
+            "expires_at": datetime.now(timezone.utc) - timedelta(minutes=1),
+            "revoked": False,
+        }
+        with self.assertRaises(UnauthorizedError):
+            auth_service.refresh(req)
+        refresh_repo.revoke_by_hash.assert_called_once_with(hash_refresh_token(raw_refresh))
+
+        # 4. Eşzamanlı rotasyon çakışması (rotate_token -> None) -> revoke_all_for_user + 401
+        refresh_repo.reset_mock()
+        user_repo.get_by_id.return_value = {"user_id": 2, "username": "analyst", "role": "analyst"}
+        refresh_repo.get_by_hash.return_value = {
+            "token_id": 50,
+            "user_id": 2,
+            "token_hash": hash_refresh_token(raw_refresh),
+            "expires_at": datetime.now(timezone.utc) + timedelta(minutes=30),
+            "revoked": False,
+        }
+        refresh_repo.rotate_token.return_value = None
+        with self.assertRaises(UnauthorizedError):
+            auth_service.refresh(req)
+        refresh_repo.revoke_all_for_user.assert_called_once_with(2)
+
+    def test_logout_revokes_token_hash_and_returns_dto(self):
+        raw_refresh = "sample_valid_refresh_token_1234567890"
+        user_repo, refresh_repo = MagicMock(), MagicMock()
+        refresh_repo.revoke_by_hash.return_value = True
+
+        auth_service = AuthService(user_repo, refresh_repo)
+        res = auth_service.logout(RefreshTokenRequestDTO(refresh_token=raw_refresh))
+
+        refresh_repo.revoke_by_hash.assert_called_once_with(hash_refresh_token(raw_refresh))
+        self.assertTrue(res.revoked)
+        self.assertIn("sonlandırıldı", res.message)
 
 
 if __name__ == "__main__":

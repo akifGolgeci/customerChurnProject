@@ -32,9 +32,11 @@ _cors_origins = [origin.strip() for origin in _raw_origins.split(",") if origin.
 SECURITY_CONFIG = {
     "jwt_secret_key": _jwt_secret,
     "jwt_algorithm": "HS256",
-    "jwt_expiration_minutes": int(os.getenv("JWT_EXPIRATION_MINUTES", "30")),
-    # Kayan oturum (sliding session) olsa bile kullanıcının toplam açık kalabileceği mutlak üst sınır (dk)
-    "jwt_absolute_timeout_minutes": int(os.getenv("JWT_ABSOLUTE_TIMEOUT_MINUTES", "120")),
+    "jwt_expiration_minutes": int(os.getenv("JWT_EXPIRATION_MINUTES", "15")),
+    # PostgreSQL refresh_tokens tablosunda saklanan yenileme belirtecinin geçerlilik süresi (dk)
+    "refresh_token_expiration_minutes": int(
+        os.getenv("REFRESH_TOKEN_EXPIRATION_MINUTES", "1440")
+    ),
     "cors_origins": _cors_origins or ["http://localhost:8501"],
     "default_admin_password": _require_env("DEFAULT_ADMIN_PASSWORD"),
     "default_analyst_password": _require_env("DEFAULT_ANALYST_PASSWORD"),

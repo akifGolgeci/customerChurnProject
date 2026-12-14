@@ -29,7 +29,13 @@ swagger_spec.py Nedir, Neden Var ve İçinde Ne Var?
 
 from typing import Dict, Type
 from pydantic import BaseModel
-from src.dtos.auth_dto import LoginRequestDTO, LoginResponseDTO, UserInfoDTO
+from src.dtos.auth_dto import (
+    LoginRequestDTO,
+    LoginResponseDTO,
+    LogoutResponseDTO,
+    RefreshTokenRequestDTO,
+    UserInfoDTO,
+)
 from src.dtos.customer_dto import (
     CustomerCreateRequestDTO,
     CustomerCreateResponseDTO,
@@ -65,7 +71,9 @@ def build_openapi_spec() -> Dict:
     """Tüm API uç noktalarını, parametrelerini ve DTO şemalarını içeren OpenAPI 3.1 sözlüğü döndürür."""
     dto_models = [
         LoginRequestDTO,
+        RefreshTokenRequestDTO,
         LoginResponseDTO,
+        LogoutResponseDTO,
         UserInfoDTO,
         CustomerCreateRequestDTO,
         CustomerCreateResponseDTO,
@@ -93,8 +101,9 @@ def build_openapi_spec() -> Dict:
                 "Katmanlı Flask Mimarisi ile geliştirilmiş kurumsal bankacılık API dokümantasyonu.\n\n"
                 "**Güvenlik & Oturum Politikası:**\n"
                 "- JWT Bearer Kimlik Doğrulama + Rol Bazlı Yetkilendirme (`admin` ve `analyst`)\n"
-                "- Sliding Session: 30 dk hareketsizlik süresi (başarılı korumalı isteklerde "
-                "`X-Refreshed-Token` başlığı ile yenilenir, mutlak üst sınır 120 dk)\n"
+                "- Access Token (15 dk) + Refresh Token (24 saat / 1440 dk): PostgreSQL `refresh_tokens` "
+                "tablosunda SHA-256 özetiyle saklanır; `/api/auth/refresh` üzerinde Token Rotation "
+                "ve Reuse Detection uygulanır (`/api/auth/logout` ile sunucu taraflı iptal)\n"
                 "- Brute-force koruması: IP başına genel 200/dk, `/api/auth/login` 10/dk limit"
             ),
         },
@@ -106,18 +115,10 @@ def build_openapi_spec() -> Dict:
                     "scheme": "bearer",
                     "bearerFormat": "JWT",
                     "description": (
-                        "POST /api/auth/login ile alınan JWT token'ı girin (yalnızca token metni). "
-                        "Oturum 30 dk hareketsizliğe kadar X-Refreshed-Token ile yenilenir (mutlak tavan: 120 dk)."
+                        "POST /api/auth/login ile alınan 15 dk süreli JWT Access Token'ı girin "
+                        "(yalnızca token metni). Süre dolduğunda POST /api/auth/refresh ile 24 saat "
+                        "süreli Refresh Token üzerinden yenileyebilirsiniz."
                     ),
-                }
-            },
-            "headers": {
-                "X-Refreshed-Token": {
-                    "description": (
-                        "Sliding Session (30 dk hareketsizlik / 120 dk mutlak tavan): "
-                        "Başarılı korumalı isteklerde dönen yenilenmiş JWT Bearer token."
-                    ),
-                    "schema": {"type": "string"},
                 }
             },
             "schemas": _extract_pydantic_schemas(dto_models),
@@ -156,6 +157,50 @@ def build_openapi_spec() -> Dict:
                     },
                 }
             },
+            "/api/auth/refresh": {
+                "post": {
+                    "tags": ["Kimlik Doğrulama (JWT)"],
+                    "summary": "Refresh Token ile Access & Refresh Token Yenile (Token Rotation — 30/dk)",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/RefreshTokenRequestDTO"},
+                                "example": {"refresh_token": "<login_yanitindaki_refresh_token>"},
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Token çifti başarıyla yenilendi (eski refresh token iptal edildi)",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LoginResponseDTO"}}},
+                        },
+                        "401": {"description": "Refresh token geçersiz, süresi dolmuş veya daha önce kullanılmış"},
+                        "429": {"description": "Çok fazla yenileme denemesi (Rate Limit)"},
+                    },
+                }
+            },
+            "/api/auth/logout": {
+                "post": {
+                    "tags": ["Kimlik Doğrulama (JWT)"],
+                    "summary": "Çıkış Yap (Refresh Token'ı Veritabanında İptal Et)",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/RefreshTokenRequestDTO"},
+                                "example": {"refresh_token": "<iptal_edilecek_refresh_token>"},
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Oturum sunucu tarafında sonlandırıldı",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutResponseDTO"}}},
+                        },
+                    },
+                }
+            },
             "/api/auth/me": {
                 "get": {
                     "tags": ["Kimlik Doğrulama (JWT)"],
@@ -164,9 +209,6 @@ def build_openapi_spec() -> Dict:
                     "responses": {
                         "200": {
                             "description": "Token içindeki kullanıcı kimliği ve rolü",
-                            "headers": {
-                                "X-Refreshed-Token": {"$ref": "#/components/headers/X-Refreshed-Token"}
-                            },
                             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserInfoDTO"}}},
                         },
                         "401": {"description": "Token eksik, geçersiz veya süresi dolmuş"},

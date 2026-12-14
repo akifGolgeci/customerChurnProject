@@ -2,8 +2,8 @@
 ==============================================================================
 KİMLİK DOĞRULAMA DTO SINIFLARI (src/dtos/auth_dto.py)
 ==============================================================================
-`POST /api/auth/login` giriş isteğini ve `LoginResponseDTO` JWT oturum
-yanıtını standartlaştıran Pydantic v2 şemalarıdır.
+`POST /api/auth/login`, `POST /api/auth/refresh` ve `POST /api/auth/logout`
+istek/yanıt sözleşmelerini standartlaştıran Pydantic v2 şemalarıdır.
 ==============================================================================
 """
 
@@ -27,6 +27,27 @@ class LoginRequestDTO(BaseModel):
         return cleaned.lower()
 
 
+class RefreshTokenRequestDTO(BaseModel):
+    """POST /api/auth/refresh ve POST /api/auth/logout -> Refresh Token şeması."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    refresh_token: str = Field(
+        ...,
+        min_length=20,
+        max_length=512,
+        description="Sunucu tarafından verilen yenileme belirteci (Refresh Token)",
+    )
+
+    @field_validator("refresh_token")
+    @classmethod
+    def validate_refresh_token_format(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or any(ch in cleaned for ch in ("\n", "\r", "\t", " ")):
+            raise ValueError("Yenileme belirteci boşluk veya satır sonu karakteri içeremez.")
+        return cleaned
+
+
 class UserInfoDTO(BaseModel):
     """Token içindeki veya yanıttaki güvenli kullanıcı özeti (şifre hash'i içermez)."""
 
@@ -36,9 +57,18 @@ class UserInfoDTO(BaseModel):
 
 
 class LoginResponseDTO(BaseModel):
-    """Başarılı giriş sonrası dönen JWT Bearer Token ve kullanıcı bilgisi."""
+    """Giriş veya token yenileme sonrası dönen Access + Refresh Token çifti."""
 
     access_token: str
+    refresh_token: str
     token_type: str = "Bearer"
     expires_in_minutes: int
+    refresh_expires_in_minutes: int
     user: UserInfoDTO
+
+
+class LogoutResponseDTO(BaseModel):
+    """POST /api/auth/logout -> Çıkış (token iptal) yanıtı."""
+
+    message: str
+    revoked: bool

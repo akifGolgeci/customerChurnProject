@@ -24,6 +24,7 @@ from src.config.security_config import SECURITY_CONFIG
 from src.config.swagger_spec import build_openapi_spec
 from src.exceptions.error_handlers import register_global_error_handlers
 from src.repositories.customer_repository import CustomerRepository
+from src.repositories.refresh_token_repository import RefreshTokenRepository
 from src.repositories.user_repository import UserRepository
 from src.security.headers import register_security_headers
 from src.security.rate_limiter import create_rate_limiter
@@ -44,14 +45,12 @@ def create_app() -> Flask:
     # Türkçe karakterlerin (İstanbul, Yüksek vb.) \u0130 yerine doğrudan UTF-8 görünmesini sağlar
     app.json.ensure_ascii = False
 
-    # Yalnızca .env içinde izin verilen Frontend kökenlerine CORS izni verir ve
-    # tarayıcı istemcilerinin yenilenen JWT başlığını (`X-Refreshed-Token`) okuyabilmesini sağlar
+    # Yalnızca .env içinde izin verilen Frontend kökenlerine CORS izni verir
     CORS(
         app,
         resources={
             r"/api/*": {
                 "origins": SECURITY_CONFIG["cors_origins"],
-                "expose_headers": ["X-Refreshed-Token"],
             }
         },
     )
@@ -65,12 +64,16 @@ def create_app() -> Flask:
     # 2. Constructor Injection ile Katmanları Birbirine Bağla (Repo -> Service -> Controller)
     customer_repository = CustomerRepository(engine=db_engine)
     user_repository = UserRepository(engine=db_engine)
+    refresh_token_repository = RefreshTokenRepository(engine=db_engine)
     customer_service = CustomerService(
         repository=customer_repository,
         cache=cache_client,
         churn_service=churn_service,
     )
-    auth_service = AuthService(user_repository=user_repository)
+    auth_service = AuthService(
+        user_repository=user_repository,
+        refresh_token_repository=refresh_token_repository,
+    )
 
     # 3. Rate Limiter, Güvenlik Başlıkları ve API Blueprint'lerini Kaydet
     limiter = create_rate_limiter(app=app, cache_client=cache_client)
