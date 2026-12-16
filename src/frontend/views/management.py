@@ -160,7 +160,7 @@ def _render_update_tab(client: ChurnApiClient) -> None:
     """Alt Sekme 2: Müşteri güncelleme (PUT /api/customers/<id>)."""
     st.subheader("Müşteri Bilgilerini Güncelle")
     st.caption(
-        "Önce ID ile mevcut müşteriyi getirin. Güncelleme yaptığınızda yalnızca bu "
+        "Önce Müşteri ID veya T.C. Kimlik Numarası ile mevcut müşteriyi getirin. Güncelleme yaptığınızda yalnızca bu "
         "müşteri için XGBoost yeniden çalışır, tarihçeye yeni satır eklenir ve Redis önbelleği silinir."
     )
 
@@ -169,13 +169,44 @@ def _render_update_tab(client: ChurnApiClient) -> None:
     if "mgmt_edit_customer" not in st.session_state:
         st.session_state["mgmt_edit_customer"] = None
 
+    search_type = st.radio(
+        "Arama Yöntemi",
+        options=["Müşteri ID", "T.C. Kimlik No"],
+        horizontal=True,
+        key="update_search_type",
+    )
+
     with st.form("load_update_customer_form"):
-        target_id = st.number_input("Güncellenecek Müşteri ID", min_value=1, value=1, step=1)
+        if search_type == "Müşteri ID":
+            target_id = st.number_input(
+                "Güncellenecek Müşteri ID",
+                min_value=1,
+                value=1,
+                step=1,
+                key="update_target_id",
+            )
+            target_tc = ""
+        else:
+            target_tc = st.text_input(
+                "Güncellenecek T.C. Kimlik No (11 hane)",
+                placeholder="Örn: 48291038472",
+                max_chars=11,
+                key="update_target_tc",
+            )
+            target_id = 0
         load_clicked = st.form_submit_button("Mevcut Bilgileri Getir", use_container_width=True)
 
     if load_clicked:
-        with st.spinner("Müşteri bilgileri yükleniyor..."):
-            lookup_result = client.lookup_customer(customer_id=int(target_id))
+        if search_type == "Müşteri ID":
+            with st.spinner("Müşteri bilgileri yükleniyor..."):
+                lookup_result = client.lookup_customer(customer_id=int(target_id))
+        else:
+            cleaned_tc = target_tc.strip()
+            if not cleaned_tc:
+                st.warning("Lütfen aramak için 11 haneli T.C. Kimlik No girin.")
+                return
+            with st.spinner("Müşteri bilgileri yükleniyor..."):
+                lookup_result = client.lookup_customer(tc_no=cleaned_tc)
         if not lookup_result.ok or not lookup_result.data:
             st.session_state["mgmt_edit_customer"] = None
             handle_api_error(lookup_result)
@@ -184,7 +215,7 @@ def _render_update_tab(client: ChurnApiClient) -> None:
 
     customer = st.session_state.get("mgmt_edit_customer")
     if not customer:
-        st.info("Düzenlemek için yukarıdan bir Müşteri ID getiriniz.")
+        st.info("Düzenlemek için yukarıdan bir Müşteri ID veya T.C. Kimlik No ile müşteri getiriniz.")
         return
 
     customer_id = int(customer["customer_id"])
@@ -306,9 +337,36 @@ def _render_delete_tab(client: ChurnApiClient) -> None:
         "tüm geçmiş tahminleri PostgreSQL CASCADE kuralıyla silinir, Redis önbelleği temizlenir."
     )
 
-    delete_id = st.number_input("Silinecek Müşteri ID", min_value=1, value=1, step=1)
+    delete_type = st.radio(
+        "Silme Yöntemi",
+        options=["Müşteri ID", "T.C. Kimlik No"],
+        horizontal=True,
+        key="delete_search_type",
+    )
+
+    if delete_type == "Müşteri ID":
+        delete_id = st.number_input(
+            "Silinecek Müşteri ID",
+            min_value=1,
+            value=1,
+            step=1,
+            key="delete_target_id",
+        )
+        delete_tc = ""
+    else:
+        delete_tc = st.text_input(
+            "Silinecek T.C. Kimlik No (11 hane)",
+            placeholder="Örn: 48291038472",
+            max_chars=11,
+            key="delete_target_tc",
+        )
+        delete_id = 0
+
     # Yanlışlıkla tek tıkla veri silinmesini önlemek için güvenlik onay kutucuğu
-    confirm_delete = st.checkbox("Bu müşteriyi kalıcı olarak silmeyi onaylıyorum")
+    confirm_delete = st.checkbox(
+        "Bu müşteriyi kalıcı olarak silmeyi onaylıyorum",
+        key="delete_confirm_checkbox",
+    )
 
     if st.button(
         "Müşteriyi Kalıcı Olarak Sil",
@@ -316,8 +374,22 @@ def _render_delete_tab(client: ChurnApiClient) -> None:
         disabled=not confirm_delete,
         use_container_width=True,
     ):
+        if delete_type == "Müşteri ID":
+            target_id = int(delete_id)
+        else:
+            cleaned_tc = delete_tc.strip()
+            if not cleaned_tc:
+                st.warning("Lütfen silmek için 11 haneli T.C. Kimlik No girin.")
+                return
+            with st.spinner("T.C. Kimlik No ile müşteri doğrulanıyor..."):
+                lookup_result = client.lookup_customer(tc_no=cleaned_tc)
+            if not lookup_result.ok or not lookup_result.data:
+                handle_api_error(lookup_result)
+                return
+            target_id = int(lookup_result.data["customer_id"])
+
         with st.spinner("Müşteri siliniyor..."):
-            result = client.delete_customer(int(delete_id))
+            result = client.delete_customer(target_id)
 
         if not result.ok or not result.data:
             handle_api_error(result)
@@ -325,10 +397,10 @@ def _render_delete_tab(client: ChurnApiClient) -> None:
 
         # Eğer güncelleme veya Müşteri 360 sekmesinde bu müşteri açıksa onları da temizle
         editing = st.session_state.get("mgmt_edit_customer")
-        if isinstance(editing, dict) and editing.get("customer_id") == int(delete_id):
+        if isinstance(editing, dict) and editing.get("customer_id") == target_id:
             st.session_state["mgmt_edit_customer"] = None
         looked_up = st.session_state.get("lookup_customer_data")
-        if isinstance(looked_up, dict) and looked_up.get("customer_id") == int(delete_id):
+        if isinstance(looked_up, dict) and looked_up.get("customer_id") == target_id:
             st.session_state["lookup_customer_data"] = None
 
         st.success(
